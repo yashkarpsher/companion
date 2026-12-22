@@ -10,13 +10,23 @@ using System.Windows.Interop;
 
 public sealed class CompanionHotkey {
  public uint Modifiers;public int VirtualKey;
- public override string ToString(){return ((Modifiers&2)!=0?"Ctrl+":"")+((Modifiers&1)!=0?"Alt+":"")+((Modifiers&4)!=0?"Shift+":"")+KeyInterop.KeyFromVirtualKey(VirtualKey).ToString().Replace("D0","0").Replace("D1","1").Replace("D2","2").Replace("D3","3").Replace("D4","4").Replace("D5","5").Replace("D6","6").Replace("D7","7").Replace("D8","8").Replace("D9","9");}
+ public override string ToString(){return ((Modifiers&2)!=0?"Ctrl+":"")+((Modifiers&1)!=0?"Alt+":"")+((Modifiers&4)!=0?"Shift+":"")+KeyName(VirtualKey);}
+ // Клавиши, которые можно назначить и без Ctrl/Alt: при наборе текста они почти не нужны.
+ static bool Standalone(int code){return (code>=112&&code<=135)||code==0x2D||code==0x24||code==0x23||code==0x21||code==0x22||code==0x13||code==0x91||(code>=0x60&&code<=0x6F&&code!=0x6C);}
+ static string KeyName(int code){
+  if(code>=48&&code<=57)return ((char)code).ToString();
+  switch(code){case 0x21:return "PageUp";case 0x22:return "PageDown";case 0x91:return "ScrollLock";case 0x13:return "Pause";case 0xC0:return "~";}
+  return KeyInterop.KeyFromVirtualKey(code).ToString();
+ }
+ public const string Rule="Подойдут F1-F24, Insert, Home, End, PageUp, PageDown, Pause и цифровой блок - отдельно или с Ctrl, Alt, Shift. Буквы, цифры и ~ - только вместе с Ctrl или Alt.";
  public static CompanionHotkey Parse(string text){
-  if(String.IsNullOrWhiteSpace(text))throw new ArgumentException("Нажми сочетание Ctrl или Alt с буквой, цифрой или F1-F24.");
+  if(String.IsNullOrWhiteSpace(text))throw new ArgumentException(Rule);
   var parts=text.Split('+');uint modifiers=0;for(int i=0;i<parts.Length-1;i++){switch(parts[i].Trim().ToLowerInvariant()){case "ctrl":case "control":modifiers|=2;break;case "alt":modifiers|=1;break;case "shift":modifiers|=4;break;default:throw new ArgumentException("Допустимы Ctrl, Alt и Shift.");}}
-  string keyName=parts.Last().Trim();if(keyName.Length==1&&Char.IsDigit(keyName[0]))keyName="D"+keyName;
-  Key key;if(!Enum.TryParse<Key>(keyName,true,out key))throw new ArgumentException("Выбери букву, цифру или F1-F24.");int code=KeyInterop.VirtualKeyFromKey(key);
-  if((modifiers&3)==0||!((code>=65&&code<=90)||(code>=48&&code<=57)||(code>=112&&code<=135)))throw new ArgumentException("Нужен Ctrl или Alt + буква, цифра или F1-F24.");
+  string keyName=parts.Last().Trim();int code;
+  if(keyName=="~")code=0xC0;else if(keyName=="ScrollLock")code=0x91;
+  else{if(keyName.Length==1&&Char.IsDigit(keyName[0]))keyName="D"+keyName;Key key;if(!Enum.TryParse<Key>(keyName,true,out key))throw new ArgumentException(Rule);code=KeyInterop.VirtualKeyFromKey(key);}
+  bool ordinary=(code>=65&&code<=90)||(code>=48&&code<=57)||code==0xC0;
+  if(!Standalone(code)&&!(ordinary&&(modifiers&3)!=0))throw new ArgumentException(Rule);
   return new CompanionHotkey{Modifiers=modifiers,VirtualKey=code};
  }
  public static CompanionHotkey OrDefault(string text,string fallback){try{return Parse(text);}catch(ArgumentException){return Parse(fallback);}}
@@ -66,71 +76,77 @@ public sealed class CompanionEngineGate {
 }
 
 public partial class Companion {
- bool gameInputLocked,showHotkeyRegistered,inputHotkeyRegistered;
+ bool gameInputLocked,showHotkeyRegistered,inputHotkeyRegistered,quickHotkeyRegistered;
  CompanionHotkey showBinding,inputBinding;
  CompanionInputGate mainInputGate,noticeInputGate,priceInputGate,quickInputGate;
  IntPtr lastExternalWindow;
  TextBox showKeyEditor,inputKeyEditor;
  CompanionHotkey ShowBinding {get{return showBinding??CompanionHotkey.OrDefault(data.ShowHotkey,"Ctrl+Shift+M");}}
  CompanionHotkey InputBinding {get{return inputBinding??CompanionHotkey.OrDefault(data.InputHotkey,"Ctrl+Shift+G");}}
- void InitializeHotkeys(){
-  showBinding=ShowBinding;inputBinding=InputBinding;
-  showHotkeyRegistered=RegisterHotKey(source.Handle,17,0x4000|showBinding.Modifiers,(uint)showBinding.VirtualKey);
-  inputHotkeyRegistered=RegisterHotKey(source.Handle,18,0x4000|inputBinding.Modifiers,(uint)inputBinding.VirtualKey);
-  UpdateOverlayHelp();if(!showHotkeyRegistered||!inputHotkeyRegistered)Say("Сочетание занято другой программой. Выбери другие клавиши в разделе «Дизайн». Доступ через трей сохраняется.");
+ void InitializeHotkeys(){showBinding=ShowBinding;inputBinding=InputBinding;quickBinding=QuickBinding;priceBinding=PriceBinding;RegisterAllHotkeys();UpdateOverlayHelp();}
+ void RequireFree(CompanionHotkey next,int own){
+  string name=next.ToString();if(own!=17&&name==ShowBinding.ToString())throw new ArgumentException(name+" уже показывает и скрывает окно Companion.");
+  if(own!=18&&name==InputBinding.ToString())throw new ArgumentException(name+" уже переключает мышь между игрой и окнами.");
+  if(own!=19&&name==QuickBinding.ToString())throw new ArgumentException(name+" уже открывает быструю заметку.");
+  if(own!=20&&name==PriceBinding.ToString())throw new ArgumentException(name+" уже проверяет цену.");
  }
- void ChangeHotkeys(string showText,string inputText){
-  var nextShow=CompanionHotkey.Parse(showText);var nextInput=CompanionHotkey.Parse(inputText);
-  if(nextShow.ToString()==QuickBinding.ToString()||nextInput.ToString()==QuickBinding.ToString())throw new ArgumentException("Это сочетание используется для быстрой заметки.");
-  if(nextShow.ToString()==PriceBinding.ToString()||nextInput.ToString()==PriceBinding.ToString())throw new ArgumentException("Это сочетание используется для проверки цены.");
-  if(nextShow.ToString()==nextInput.ToString())throw new ArgumentException("Для показа окна и управления мышью нужны разные сочетания.");
-  if(source==null)throw new InvalidOperationException("Окно ещё запускается. Повтори сохранение.");
-  if(gameInputLocked)SetGameInput(false);
-  var oldShow=ShowBinding;var oldInput=InputBinding;
-  UnregisterHotKey(source.Handle,17);UnregisterHotKey(source.Handle,18);
-  bool showOk=RegisterHotKey(source.Handle,17,0x4000|nextShow.Modifiers,(uint)nextShow.VirtualKey);
-  bool inputOk=RegisterHotKey(source.Handle,18,0x4000|nextInput.Modifiers,(uint)nextInput.VirtualKey);
-  if(!showOk||!inputOk){
-   UnregisterHotKey(source.Handle,17);UnregisterHotKey(source.Handle,18);
-   showHotkeyRegistered=RegisterHotKey(source.Handle,17,0x4000|oldShow.Modifiers,(uint)oldShow.VirtualKey);
-   inputHotkeyRegistered=RegisterHotKey(source.Handle,18,0x4000|oldInput.Modifiers,(uint)oldInput.VirtualKey);
-   throw new ArgumentException("Сочетание занято Windows или другой программой. Предыдущие клавиши восстановлены; выбери другое сочетание.");
-  }
-  showHotkeyRegistered=inputHotkeyRegistered=true;showBinding=nextShow;inputBinding=nextInput;
-  data.ShowHotkey=nextShow.ToString();data.InputHotkey=nextInput.ToString();Save();UpdateOverlayHelp();Say("Клавиши сохранены: "+ShowBinding+" - окно; "+InputBinding+" - управление мышью.");
+ // Каждое сочетание меняется само по себе: занятое соседнее больше не мешает.
+ void ChangeHotkey(int id,string text){
+  var next=CompanionHotkey.Parse(text);RequireFree(next,id);if(source==null)throw new InvalidOperationException("Окно ещё запускается. Повтори через секунду.");
+  if(gameInputLocked)SetGameInput(false);string name=next.ToString(),what;
+  if(id==17){showBinding=next;data.ShowHotkey=name;what="показать или скрыть окно";}else if(id==18){inputBinding=next;data.InputHotkey=name;what="мышь: игра или окна";}
+  else if(id==19){quickBinding=next;data.QuickNoteHotkey=name;what="быстрая заметка";}else{priceBinding=next;data.PriceHotkey=name;what="проверка цены";}
+  RegisterAllHotkeys();Save();UpdateOverlayHelp();Say("Клавиши сохранены: "+name+" - "+what+"."+(HotkeyOwned(id)?"":" Их использует и другая программа, поэтому сработают обе."));
  }
- void UpdateOverlayHelp(){if(tray!=null)tray.Text="Companion · "+ShowBinding;if(feedback!=null)feedback.Text="v"+GetType().Assembly.GetName().Version.ToString(3)+" · "+(gameInputLocked?"Режим игры · "+InputBinding+" - вернуть управление":"Готов к работе · "+InputBinding+" - в игру · "+ShowBinding+" - окно");}
- // Снимает и заново ставит все сочетания. Повторная регистрация без снятия даёт
- // отказ Windows, и режим игры считал свои клавиши занятыми.
+ bool HotkeyOwned(int id){return id==17?showHotkeyRegistered:id==18?inputHotkeyRegistered:id==19?quickHotkeyRegistered:priceHotkeyRegistered;} void UpdateOverlayHelp(){if(tray!=null)tray.Text="Companion · "+ShowBinding;if(feedback!=null)feedback.Text="v"+GetType().Assembly.GetName().Version.ToString(3)+" · "+(gameInputLocked?"Режим игры · "+InputBinding+" - вернуть управление":"Готов к работе · "+InputBinding+" - в игру · "+ShowBinding+" - окно");}
+ // Снимает и заново ставит все сочетания. Если Windows отдала сочетание другой программе,
+ // следим за клавишами сами: функция работает в любом случае.
  void RegisterAllHotkeys(){
   if(source==null)return;for(int id=17;id<=20;id++)UnregisterHotKey(source.Handle,id);
   showHotkeyRegistered=RegisterHotKey(source.Handle,17,0x4000|ShowBinding.Modifiers,(uint)ShowBinding.VirtualKey);
   inputHotkeyRegistered=RegisterHotKey(source.Handle,18,0x4000|InputBinding.Modifiers,(uint)InputBinding.VirtualKey);
-  RegisterHotKey(source.Handle,19,0x4000|QuickBinding.Modifiers,(uint)QuickBinding.VirtualKey);
+  quickHotkeyRegistered=RegisterHotKey(source.Handle,19,0x4000|QuickBinding.Modifiers,(uint)QuickBinding.VirtualKey);
   priceHotkeyRegistered=RegisterHotKey(source.Handle,20,0x4000|PriceBinding.Modifiers,(uint)PriceBinding.VirtualKey);
+  WatchTakenHotkeys();
  }
- // Новое сочетание применяется сразу, как отпущены клавиши (или поле потеряло фокус):
+ System.Windows.Threading.DispatcherTimer takenTimer;readonly HashSet<int> takenDown=new HashSet<int>();
+ static bool Held(int key){return (GetAsyncKeyState(key)&0x8000)!=0;}
+ static bool ChordHeld(CompanionHotkey key){return Held(key.VirtualKey)&&Held(0x11)==((key.Modifiers&2)!=0)&&Held(0x12)==((key.Modifiers&1)!=0)&&Held(0x10)==((key.Modifiers&4)!=0)&&!Held(0x5B)&&!Held(0x5C);}
+ CompanionHotkey BindingOf(int id){return id==17?ShowBinding:id==18?InputBinding:id==19?QuickBinding:PriceBinding;}
+ void WatchTakenHotkeys(){
+  takenDown.Clear();bool any=false;for(int id=17;id<=20;id++)if(!HotkeyOwned(id)){any=true;takenDown.Add(id);}
+  if(takenTimer==null){takenTimer=new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Input){Interval=TimeSpan.FromMilliseconds(25)};takenTimer.Tick+=(s,e)=>PollTakenHotkeys();Closed+=(s,e)=>takenTimer.Stop();}
+  if(any)takenTimer.Start();else takenTimer.Stop();
+ }
+ void PollTakenHotkeys(){
+  for(int id=17;id<=20;id++){
+   if(HotkeyOwned(id))continue;bool down=ChordHeld(BindingOf(id));if(!down){takenDown.Remove(id);continue;}
+   if(!takenDown.Add(id))continue;RunHotkey(id);return;
+  }
+ }
+ void RunHotkey(int id){if(id==17)Safe(Toggle);else if(id==18)Safe(ToggleGameInput);else if(id==19)Safe(OpenQuickNote);else if(id==20)Safe(StartPriceCheck);}
+ [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key); // Новое сочетание применяется сразу, как отпущены клавиши (или поле потеряло фокус):
  // раньше без кнопки «Сохранить» молча оставались старые клавиши.
- TextBox HotkeyEditor(string title,string value,Func<string> current,Action<string> apply){
-  var editor=Input(title,value);editor.IsReadOnly=true;editor.ToolTip="Нажми Ctrl или Alt с буквой, цифрой либо F1-F24. Сочетание применится сразу.";bool pending=false;
-  editor.GotKeyboardFocus+=(s,e)=>{if(source==null)return;if(gameInputLocked)SetGameInput(false);UnregisterHotKey(source.Handle,17);UnregisterHotKey(source.Handle,18);UnregisterHotKey(source.Handle,19);UnregisterHotKey(source.Handle,20);showHotkeyRegistered=inputHotkeyRegistered=false;};
+ TextBox HotkeyEditor(string title,int id){Func<string> current=()=>BindingOf(id).ToString();string value=current();Action<string> apply=text=>ChangeHotkey(id,text);var note=Text("",11,"Accent");note.Visibility=Visibility.Collapsed;Action<string> tell=text=>{note.Text=text;note.Visibility=Visibility.Visible;};
+  var editor=Input(title,value);editor.IsReadOnly=true;editor.ToolTip="Щёлкни и нажми клавиши. Применится сразу. "+CompanionHotkey.Rule;bool pending=false;editor.Loaded+=(s,e)=>{var parent=editor.Parent as Panel;if(parent!=null&&note.Parent==null)parent.Children.Insert(parent.Children.IndexOf(editor)+1,note);};
+  editor.GotKeyboardFocus+=(s,e)=>{if(source==null)return;if(gameInputLocked)SetGameInput(false);UnregisterHotKey(source.Handle,17);UnregisterHotKey(source.Handle,18);UnregisterHotKey(source.Handle,19);UnregisterHotKey(source.Handle,20);if(takenTimer!=null)takenTimer.Stop();tell("Нажми новое сочетание…");};
   editor.LostKeyboardFocus+=(s,e)=>{
    if(source==null)return;
    // Иначе при возврате в окно фокус снова попал бы в поле и отключил все сочетания.
    var scope=FocusManager.GetFocusScope(editor);if(scope!=null&&FocusManager.GetFocusedElement(scope)==editor)FocusManager.SetFocusedElement(scope,null);
-   if(pending){pending=false;try{if(editor.Text!=current())apply(editor.Text);}catch(Exception error){Say(error.Message);}editor.Text=current();}
-   RegisterAllHotkeys();
+   if(pending){pending=false;try{if(editor.Text!=current())apply(editor.Text);tell("Готово: "+current()+(HotkeyOwned(id)?".":". Это сочетание использует и другая программа - сработают обе. Если мешает, выбери другое."));}catch(Exception error){Say(error.Message);tell(error.Message);}}else if(note.Text.StartsWith("Нажми"))note.Visibility=Visibility.Collapsed;
+   editor.Text=current();RegisterAllHotkeys();
   };
   editor.PreviewKeyUp+=(s,e)=>{Key key=e.Key==Key.System?e.SystemKey:e.Key;if(pending&&key!=Key.LeftCtrl&&key!=Key.RightCtrl&&key!=Key.LeftAlt&&key!=Key.RightAlt&&key!=Key.LeftShift&&key!=Key.RightShift)Keyboard.ClearFocus();};
-  editor.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Tab)return;e.Handled=true;if((Keyboard.Modifiers&ModifierKeys.Windows)!=0)return;Key key=e.Key==Key.System?e.SystemKey:e.Key;uint mods=0;if((Keyboard.Modifiers&ModifierKeys.Control)!=0)mods|=2;if((Keyboard.Modifiers&ModifierKeys.Alt)!=0)mods|=1;if((Keyboard.Modifiers&ModifierKeys.Shift)!=0)mods|=4;try{var candidate=new CompanionHotkey{Modifiers=mods,VirtualKey=KeyInterop.VirtualKeyFromKey(key)};editor.Text=CompanionHotkey.Parse(candidate.ToString()).ToString();pending=true;}catch(ArgumentException){}};return editor;
+  editor.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Tab)return;e.Handled=true;if((Keyboard.Modifiers&ModifierKeys.Windows)!=0)return;Key key=e.Key==Key.System?e.SystemKey:e.Key;uint mods=0;if((Keyboard.Modifiers&ModifierKeys.Control)!=0)mods|=2;if((Keyboard.Modifiers&ModifierKeys.Alt)!=0)mods|=1;if((Keyboard.Modifiers&ModifierKeys.Shift)!=0)mods|=4;try{var candidate=new CompanionHotkey{Modifiers=mods,VirtualKey=KeyInterop.VirtualKeyFromKey(key)};editor.Text=CompanionHotkey.Parse(candidate.ToString()).ToString();pending=true;}catch(ArgumentException error){if(key!=Key.LeftCtrl&&key!=Key.RightCtrl&&key!=Key.LeftAlt&&key!=Key.RightAlt&&key!=Key.LeftShift&&key!=Key.RightShift)tell(error.Message);}};return editor;
  }
  void OverlaySettings(StackPanel body){QuickNoteSettings(body);PriceCheckSettings(body);
   body.Children.Add(Text("Управление в игре",17));body.Children.Add(Text("Режим игры пропускает мышь сквозь окна помощника и браузера. Клики остаются игре, а курсор над окнами не виден. Повторное нажатие сочетания возвращает мышь на браузер.",11,"Muted"));
   body.Children.Add(Btn("Включить режим игры",()=>Safe(()=>SetGameInput(true)),true));
   var hideCursor=new CheckBox{Content="Прятать курсор над окнами Companion в режиме игры",IsChecked=data.HideCursorInGame??true,Margin=new Thickness(0,4,0,12)};Resource(hideCursor,Control.ForegroundProperty,"Text");hideCursor.Click+=(s,e)=>{data.HideCursorInGame=hideCursor.IsChecked==true;Save();};body.Children.Add(hideCursor);
-  body.Children.Add(Text("Горячие клавиши",17));body.Children.Add(Text("Показать / скрыть уже запущенный помощник",11,"Muted"));showKeyEditor=HotkeyEditor("Клавиши показа окна",ShowBinding.ToString(),()=>ShowBinding.ToString(),text=>ChangeHotkeys(text,InputBinding.ToString()));body.Children.Add(showKeyEditor);
-  body.Children.Add(Text("Игра / управление окнами",11,"Muted"));inputKeyEditor=HotkeyEditor("Клавиши управления мышью",InputBinding.ToString(),()=>InputBinding.ToString(),text=>ChangeHotkeys(ShowBinding.ToString(),text));body.Children.Add(inputKeyEditor);
-  body.Children.Add(Row(Btn("Сохранить клавиши",()=>Safe(()=>ChangeHotkeys(showKeyEditor.Text,inputKeyEditor.Text)),true),Btn("По умолчанию",()=>{showKeyEditor.Text="Ctrl+Shift+M";inputKeyEditor.Text="Ctrl+Shift+G";Safe(()=>ChangeHotkeys(showKeyEditor.Text,inputKeyEditor.Text));})));
+  body.Children.Add(Text("Горячие клавиши",17));body.Children.Add(Text("Показать / скрыть уже запущенный помощник",11,"Muted"));showKeyEditor=HotkeyEditor("Клавиши показа окна",17);body.Children.Add(showKeyEditor);
+  body.Children.Add(Text("Игра / управление окнами",11,"Muted"));inputKeyEditor=HotkeyEditor("Клавиши управления мышью",18);body.Children.Add(inputKeyEditor);
+  body.Children.Add(Btn("Вернуть стандартные",()=>Safe(()=>{if(ShowBinding.ToString()=="Ctrl+Shift+G"){ChangeHotkey(17,"Ctrl+Alt+Shift+F12");}ChangeHotkey(18,"Ctrl+Shift+G");ChangeHotkey(17,"Ctrl+Shift+M");showKeyEditor.Text=ShowBinding.ToString();inputKeyEditor.Text=InputBinding.ToString();})));
   body.Children.Add(Text("Щёлкни по полю и нажми нужное сочетание: оно применится сразу. Внизу окна появится подтверждение или причина отказа. Помощник должен оставаться запущенным, в том числе в трее. Ярлыки и автозапуск не создаются.",11,"Muted"));
  }
  void TrackExternalWindow(){IntPtr foreground=GetForegroundWindow();if(foreground!=IntPtr.Zero&&!OurWindow(foreground))lastExternalWindow=foreground;}
@@ -175,7 +191,6 @@ public partial class Companion {
  [DllImport("Magnification.dll")] static extern bool MagUninitialize();
  [DllImport("Magnification.dll")] static extern bool MagShowSystemCursor(bool show);
  void SetGameInput(bool locked){
-  if(locked&&!inputHotkeyRegistered)throw new InvalidOperationException("Сначала задай свободные клавиши управления мышью в «Дизайне»: текущее сочетание занято.");
   if(gameInputLocked==locked)return;
   if(locked)CloseMiniPanel();if(mainInputGate==null)mainInputGate=new CompanionInputGate(this);
   try{

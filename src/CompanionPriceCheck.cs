@@ -161,19 +161,12 @@ public partial class Companion {
    if(arg.StartsWith("--price-image=")){Drawing.Bitmap image;try{using(var file=new Drawing.Bitmap(arg.Substring(14)))image=new Drawing.Bitmap(file);}catch(Exception error){Say("Тест цены: "+error.Message);return;}var area=Forms.Screen.PrimaryScreen.WorkingArea;RecognizeAndSearch(image,new Rect(area.Left+area.Width/2-image.Width/2,area.Top+120,image.Width,image.Height));return;}
   }
  }
- void RegisterPriceKey(){Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,(Action)(()=>{if(startupSplashPending){var wait=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(300)};wait.Tick+=(s,e)=>{if(startupSplashPending)return;wait.Stop();RunPriceSelfTest();};wait.Start();}else RunPriceSelfTest();}));priceBinding=PriceBinding;priceHotkeyRegistered=RegisterHotKey(source.Handle,20,0x4000|PriceBinding.Modifiers,(uint)PriceBinding.VirtualKey);if(!priceHotkeyRegistered)Say("Клавиши проверки цены ("+PriceBinding+") заняты. Выбери другие в настройках.");}
- void ChangePriceKey(string text){
-  var next=CompanionHotkey.Parse(text);string name=next.ToString();if(name==ShowBinding.ToString()||name==InputBinding.ToString()||name==QuickBinding.ToString())throw new ArgumentException("Это сочетание уже занято другой функцией Companion.");
-  if(source==null)throw new InvalidOperationException("Окно ещё запускается. Повтори сохранение.");
-  var old=PriceBinding;UnregisterHotKey(source.Handle,20);
-  if(!RegisterHotKey(source.Handle,20,0x4000|next.Modifiers,(uint)next.VirtualKey)){priceHotkeyRegistered=RegisterHotKey(source.Handle,20,0x4000|old.Modifiers,(uint)old.VirtualKey);throw new ArgumentException("Сочетание занято Windows или другой программой. Прежние клавиши сохранены.");}
-  priceHotkeyRegistered=true;priceBinding=next;data.PriceHotkey=name;Save();Say("Проверка цены: "+name);
- }
+ void SchedulePriceSelfTest(){Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,(Action)(()=>{if(startupSplashPending){var wait=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(300)};wait.Tick+=(s,e)=>{if(startupSplashPending)return;wait.Stop();RunPriceSelfTest();};wait.Start();}else RunPriceSelfTest();}));}
  void PriceCheckSettings(StackPanel body){
   body.Children.Add(Text("Цена по скриншоту",17));
   body.Children.Add(Text("Нажми сочетание в игре и обведи название предмета. Companion распознает текст и покажет цены маркетплейса с Fletcher Wiki: сколько продано за 30 дней, средняя, минимальная и максимальная цена, по твоему серверу и по всем.",11,"Muted"));
-  priceKeyEditor=HotkeyEditor("Клавиши проверки цены",PriceBinding.ToString(),()=>PriceBinding.ToString(),ChangePriceKey);body.Children.Add(priceKeyEditor);
-  body.Children.Add(Row(Btn("Сохранить сочетание",()=>Safe(()=>ChangePriceKey(priceKeyEditor.Text))),Btn("Найти по названию",()=>ShowPriceWindow(null,""))));
+  priceKeyEditor=HotkeyEditor("Клавиши проверки цены",20);body.Children.Add(priceKeyEditor);
+  body.Children.Add(Btn("Найти по названию",()=>ShowPriceWindow(null,"")));
  }
 
  // ---- Шаг 1: стоп-кадр и выбор области ----
@@ -261,7 +254,7 @@ public partial class Companion {
  void ShowWorkspacePrices(){
   CloseCardGames();CloseHelp();CloseArcade();if(compact)SetCompact(false);designing=false;workspaceMode="prices";ApplyWorkspaceVisibility();
   if(priceWindow!=null)priceWindow.Close();UsePriceParts(pricePageParts);
-  pricePageHint.Text="В игре то же самое - клавишами "+PriceBinding+(priceHotkeyRegistered?"":" (сейчас заняты другой программой: смени их в настройках)")+".";
+  pricePageHint.Text="В игре то же самое - клавишами "+PriceBinding+".";
   workspacePrices.ScrollToTop();Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,(Action)(()=>{if(PricePageVisible)pricePageParts.Query.Focus();}));
  }
  // Главное окно закрыло бы игру на снимке: прячем его, потом возвращаем.
