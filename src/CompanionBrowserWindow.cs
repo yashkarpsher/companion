@@ -33,7 +33,7 @@ public partial class CompanionBrowserWindow : Window {
  readonly TextBlock status,volumeLabel,brandText,footerHint;
  readonly Button back,forward,mute,pin,cinema,maximize,bookmarkButton,gameButton,menuButton;
  readonly Slider volumeSlider;
- readonly CompanionInputGate inputGate;
+ readonly CompanionInputGate inputGate;readonly CompanionAdblock adblock;Task adblockReady;
  readonly DispatcherTimer hoverRefresh=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(120)},audioRefresh=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)},volumeSave=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(350)};
  readonly StackPanel navButtons,navActions;
  Window controlsWindow;Grid floatingControls;DateTime lastControlsHover;Button compactMenuButton;bool draggingBrowser;
@@ -59,7 +59,7 @@ public partial class CompanionBrowserWindow : Window {
   return Search(text,provider);
  }
  static string Search(string query,string provider){return(provider=="yandex"?"https://ya.ru/search/?text=":"https://www.google.com/search?q=")+Uri.EscapeDataString(query);}
- public CompanionBrowserWindow(ResourceDictionary theme,string folder,string provider,double initialVolume=100){
+ public CompanionBrowserWindow(ResourceDictionary theme,string folder,string provider,double initialVolume=100,CompanionAdblock blocker=null){adblock=blocker;
   Resources=theme;userFolder=folder;HomeProvider=provider;library=new CompanionBrowserLibrary(folder);Title="Companion · Браузер";inputGate=new CompanionInputGate(this);
   Width=Math.Min(1100,SystemParameters.WorkArea.Width-32);Height=Math.Min(760,SystemParameters.WorkArea.Height-32);MinWidth=380;MinHeight=300;Topmost=true;WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;AllowsTransparency=true;ResizeMode=ResizeMode.CanResizeWithGrip;
   WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(18),GlassFrameThickness=new Thickness(0)});
@@ -149,12 +149,13 @@ public partial class CompanionBrowserWindow : Window {
  async void Initialize(BrowserPage page){
   if(page.Ready||page.Loading||page.Closed||disposed||!IsLoaded)return;page.Loading=true;if(page==current)status.Text="Запускаем браузер…";
   try{
-   Directory.CreateDirectory(userFolder);if(environmentTask==null)environmentTask=CoreWebView2Environment.CreateAsync(null,userFolder);var environment=await environmentTask;if(disposed||page.Closed)return;
+   Directory.CreateDirectory(userFolder);if(environmentTask==null)environmentTask=CompanionAdblock.OpenEnvironment(userFolder);var environment=await environmentTask;if(disposed||page.Closed)return;
    await page.View.EnsureCoreWebView2Async(environment);if(disposed||page.Closed)return;var core=page.View.CoreWebView2;core.Settings.AreHostObjectsAllowed=false;core.Settings.IsWebMessageEnabled=false;core.Settings.IsPasswordAutosaveEnabled=false;core.Settings.IsStatusBarEnabled=false;
+   if(adblock!=null){if(adblockReady==null){if(page==current)status.Text="Готовим блокировку рекламы…";adblockReady=adblock.Prepare(core.Profile);}await Task.WhenAny(adblockReady,Task.Delay(8000));if(disposed||page.Closed)return;}
    core.NavigationStarting+=(s,e)=>{if(page.Closed)return;Uri uri;if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out uri)||(uri.Scheme!="http"&&uri.Scheme!="https")){e.Cancel=true;if(page==current)status.Text="Поддерживаются только веб-адреса HTTP и HTTPS.";return;}page.Loading=true;page.Succeeded=false;if(page==current)status.Text="Загрузка…";};
    core.SourceChanged+=(s,e)=>{if(page.Closed)return;page.Url=core.Source;if(page==current){address.Text=page.Url;UpdateBookmark();}if(!e.IsNewDocument&&page.Succeeded)LibraryAction(()=>library.Visit(page.Url,core.DocumentTitle));};
    core.HistoryChanged+=(s,e)=>{if(page==current&&!page.Closed){back.IsEnabled=core.CanGoBack;forward.IsEnabled=core.CanGoForward;}};
-   core.NavigationCompleted+=async(s,e)=>{if(page.Closed)return;page.Loading=false;page.Succeeded=e.IsSuccess;if(page==current){RefreshPage();if(!e.IsSuccess)status.Text="Не удалось открыть страницу: "+e.WebErrorStatus;}if(e.IsSuccess){page.Url=core.Source;page.Title=PageTitle(core.DocumentTitle,page.Url);page.Caption.Text=page.Title;LibraryAction(()=>library.Visit(page.Url,page.Title));if(!library.Data.RecordHistory)await ClearEngineHistory();}ApplyBackgroundPlayback();};
+   core.NavigationCompleted+=async(s,e)=>{if(page.Closed)return;page.Loading=false;page.Succeeded=e.IsSuccess;if(page==current){RefreshPage();if(adblock!=null&&adblock.Problem!=null)status.Text=adblock.Problem;if(!e.IsSuccess)status.Text="Не удалось открыть страницу: "+e.WebErrorStatus;}if(e.IsSuccess){page.Url=core.Source;page.Title=PageTitle(core.DocumentTitle,page.Url);page.Caption.Text=page.Title;LibraryAction(()=>library.Visit(page.Url,page.Title));if(!library.Data.RecordHistory)await ClearEngineHistory();}ApplyBackgroundPlayback();};
    core.DocumentTitleChanged+=(s,e)=>{if(page.Closed)return;page.Title=PageTitle(core.DocumentTitle,core.Source);page.Caption.Text=page.Title;page.Tab.ToolTip=BrowserHint(page.Title);if(page==current)Title="Companion · "+page.Title;if(page.Succeeded)LibraryAction(()=>library.UpdateTitle(page.Url,page.Title));};
    core.NewWindowRequested+=(s,e)=>{e.Handled=true;if(e.IsUserInitiated)Dispatcher.BeginInvoke((Action)(()=>{if(!disposed)AddPage(e.Uri);}));};
    core.ContainsFullScreenElementChanged+=(s,e)=>PageFullScreenChanged(page,core.ContainsFullScreenElement);core.ProcessFailed+=(s,e)=>{if(page==current)status.Text="Процесс браузера остановлен. Закрой вкладку и открой её снова.";};

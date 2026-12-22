@@ -1,0 +1,6 @@
+uBlock Origin Lite 2026.1218.1630
+Copyright (C) Raymond Hill and contributors. License: GPL-3.0 (LICENSE.txt).
+Official page and releases: https://github.com/uBlockOrigin/uBOL-home
+Source code: https://github.com/gorhill/uBlock (platform/mv3)
+File: Assets/uBOLite.zip = uBOLite_2026.1218.1630.edge.zip, unmodified.
+SHA-256: a309133ae67686373ce61c915c6d17dc915b56874191d707bc57824518afadf6

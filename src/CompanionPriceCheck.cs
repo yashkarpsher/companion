@@ -316,7 +316,7 @@ public partial class Companion {
  // ---- Страница Fletcher Wiki в скрытом окне встроенного браузера ----
  // Тот же профиль, что у браузера Companion: если сайт однажды попросит проверку,
  // её можно пройти там, и поиск цен заработает.
- Window priceWebHost;Microsoft.Web.WebView2.Wpf.WebView2 priceWeb;Task<Microsoft.Web.WebView2.Core.CoreWebView2> priceWebTask;bool priceWebLoaded;System.Windows.Threading.DispatcherTimer priceWebIdle;
+ Window priceWebHost;Microsoft.Web.WebView2.Wpf.WebView2CompositionControl priceWeb;Task<Microsoft.Web.WebView2.Core.CoreWebView2> priceWebTask;bool priceWebLoaded;System.Windows.Threading.DispatcherTimer priceWebIdle;
  Task<Microsoft.Web.WebView2.Core.CoreWebView2> PriceWebCore(){
   if(priceWebTask==null||priceWebTask.IsFaulted||priceWebTask.IsCanceled||(priceWebTask.IsCompleted&&!priceWebLoaded))priceWebTask=OpenPriceWeb();
   if(priceWebIdle==null){priceWebIdle=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMinutes(10)};priceWebIdle.Tick+=(s,e)=>ClosePriceWeb();}
@@ -325,9 +325,9 @@ public partial class Companion {
  async Task<Microsoft.Web.WebView2.Core.CoreWebView2> OpenPriceWeb(){
   if(priceWeb==null){
    priceWebHost=new Window{Title="Companion · Fletcher Wiki",Width=900,Height=700,Left=-32000,Top=-32000,ShowInTaskbar=false,ShowActivated=false,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize};
-   priceWeb=new Microsoft.Web.WebView2.Wpf.WebView2();priceWebHost.Content=priceWeb;priceWebHost.Show();
+   priceWeb=new Microsoft.Web.WebView2.Wpf.WebView2CompositionControl();priceWebHost.Content=priceWeb;priceWebHost.Show();
    var folder=System.IO.Path.Combine(Folder,"browser");Directory.CreateDirectory(folder);
-   var environment=await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null,folder);
+   var environment=await CompanionAdblock.OpenEnvironment(folder);
    await priceWeb.EnsureCoreWebView2Async(environment);
    var settings=priceWeb.CoreWebView2.Settings;settings.AreDefaultScriptDialogsEnabled=false;settings.IsPasswordAutosaveEnabled=false;settings.IsGeneralAutofillEnabled=false;priceWeb.CoreWebView2.IsMuted=true;
    priceWeb.CoreWebView2.NewWindowRequested+=(s,e)=>e.Handled=true;

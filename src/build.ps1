@@ -1,4 +1,4 @@
-param([string]$OutputPath = (Join-Path $PSScriptRoot 'Majestic Companion.exe'))
+﻿param([string]$OutputPath = (Join-Path $PSScriptRoot 'Majestic Companion.exe'))
 $ErrorActionPreference = 'Stop'
 $neonBackground = Join-Path $PSScriptRoot 'artwork\neon-city.png'
 if (!(Test-Path -LiteralPath $neonBackground)) {
@@ -114,6 +114,8 @@ foreach ($name in @('header','palette','opacity','wallpaper','browser','hotkeys'
 }
 $buildArguments += '/resource:' + (Join-Path $PSScriptRoot 'Assets\MisterSvin.zip') + ',CompanionPigAssets'
 $buildArguments += '/resource:' + (Join-Path $PSScriptRoot 'Assets\Runner3D.zip') + ',CompanionRunner3DAssets'
+$buildArguments += (Join-Path $PSScriptRoot 'CompanionAdblock.cs')
+$buildArguments += '/resource:' + (Join-Path $PSScriptRoot 'Assets\uBOLite.zip') + ',CompanionAdblockAssets'
 foreach ($cover in @('flight','runner','durak','blackjack','svin')) {
  $coverPath = Join-Path $PSScriptRoot ('game-covers\' + $cover + '.png')
  if (!(Test-Path -LiteralPath $coverPath)) { throw ('Missing game cover: ' + $cover) }

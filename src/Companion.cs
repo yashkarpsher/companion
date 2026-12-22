@@ -25,7 +25,7 @@ public class Profile {
  public int Runner3DRecord {get;set;} public int? BlackjackChips {get;set;} public bool? AutoCheckUpdates {get;set;} public bool TutorialSeen {get;set;} public int FlightRecord {get;set;} public int RunnerRecord {get;set;} public string BrowserHome {get;set;}
  public double? BrowserVolume {get;set;}
  public string QuickNoteHotkey {get;set;} public List<CompanionWidgetState> Widgets {get;set;} public string ShowHotkey {get;set;} public string InputHotkey {get;set;}
- public bool? BackgroundVideo {get;set;} public bool? HideCursorInGame {get;set;}
+ public bool? BackgroundVideo {get;set;} public bool? HideCursorInGame {get;set;} public bool? Adblock {get;set;} public bool? AdblockAutoUpdate {get;set;} public long AdblockChecked {get;set;} public List<string> AdblockOffSites {get;set;}
  public string PriceHotkey {get;set;} public string PriceServer {get;set;} public string PriceServerName {get;set;}
  public string AccentColor {get;set;}
  public List<string> SectionOrder {get;set;}

@@ -27,14 +27,14 @@ public partial class Companion {
   card.Children.Add(Row(google,yandex));card.Children.Add(Btn("Открыть браузер",()=>OpenBrowser(null),true));
   card.Children.Add(Btn("Открыть YouTube",()=>OpenBrowser("https://www.youtube.com/")));
   card.Children.Add(Btn("Fletcher Wiki",()=>OpenBrowser("https://fletcher-wiki.com/")));
-  body.Children.Add(Card(card));body.Children.Add(Text("Вкладки, история и закладки доступны в меню с тремя точками в окне браузера.",12,"Muted"));body.Children.Add(Text("Закрепи окно поверх игры. Режим просмотра убирает адресную строку; Esc возвращает панели. Для игры используй режим «без рамки».",12,"Muted"));
+  body.Children.Add(Card(card));AdblockSettings(body);body.Children.Add(Text("Вкладки, история и закладки доступны в меню с тремя точками в окне браузера.",12,"Muted"));body.Children.Add(Text("Закрепи окно поверх игры. Режим просмотра убирает адресную строку; Esc возвращает панели. Для игры используй режим «без рамки».",12,"Muted"));
   var backgroundVideo=new CheckBox{Content="Продолжать видео, когда активна игра",IsChecked=data.BackgroundVideo??true,Margin=new Thickness(0,0,0,12)};Resource(backgroundVideo,Control.ForegroundProperty,"Text");backgroundVideo.Click+=(s,e)=>{data.BackgroundVideo=backgroundVideo.IsChecked==true;Save();if(browserWindow!=null)browserWindow.BackgroundPlayback=data.BackgroundVideo.Value;};body.Children.Add(backgroundVideo);
   body.Children.Add(Text("При потере фокуса страница остаётся активной для воспроизведения. Фокус клавиатуры остаётся игре. Режим не отменяет ограничения сайта или видеодрайвера.",11,"Muted"));
   body.Children.Add(Text("Сайты используют интернет. Их cookies и настройки хранятся отдельно от профиля помощника. Некоторые видеосервисы могут ограничивать просмотр во встроенном браузере.",11,"Muted"));
   Tab("Браузер",body);
  }
  void OpenBrowser(string destination){
-  if(browserWindow==null){browserWindow=new CompanionBrowserWindow(Resources,Path.Combine(Folder,"browser"),data.BrowserHome,data.BrowserVolume??100);browserWindow.BackgroundPlayback=data.BackgroundVideo??true;browserWindow.VolumeChanged+=value=>{data.BrowserVolume=value;Save();};browserWindow.RequestGameMode+=()=>Safe(()=>SetGameInput(true));browserWindow.Closed+=(s,e)=>browserWindow=null;}
+  if(browserWindow==null){browserWindow=new CompanionBrowserWindow(Resources,Path.Combine(Folder,"browser"),data.BrowserHome,data.BrowserVolume??100,Adblock);browserWindow.BackgroundPlayback=data.BackgroundVideo??true;browserWindow.VolumeChanged+=value=>{data.BrowserVolume=value;Save();};browserWindow.RequestGameMode+=()=>Safe(()=>SetGameInput(true));browserWindow.Closed+=(s,e)=>browserWindow=null;}
   browserWindow.Show();browserWindow.WindowState=WindowState.Normal;browserWindow.Activate();if(destination!=null)browserWindow.Go(destination);
  }
 }
