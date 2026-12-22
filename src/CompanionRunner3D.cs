@@ -2,6 +2,7 @@
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Threading.Tasks;
 using System.ComponentModel;
 using System.Windows.Threading;
 using System.Web.Script.Serialization;
@@ -45,7 +46,7 @@ public sealed class CompanionRunner3DWindow : Window {
    try{
     string assets=PrepareAssets(dataFolder);Directory.CreateDirectory(Path.Combine(dataFolder,"subway-spb"));
     var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(dataFolder,"subway-spb"));if(disposed)return;
-    await view.EnsureCoreWebView2Async(env);if(disposed)return;audioEnvironment=env;var core=view.CoreWebView2;ApplyGameVolume();audioRefresh.Start();
+    await view.EnsureCoreWebView2Async(env);if(disposed)return;audioEnvironment=env;var core=view.CoreWebView2;ApplyGameVolume();audioRefresh.Start();var cleanup=Task.Run(()=>Companion.CleanupOldGameAssets(assets));
     core.Settings.AreHostObjectsAllowed=false;core.Settings.AreDefaultContextMenusEnabled=false;core.Settings.AreDevToolsEnabled=false;
     core.SetVirtualHostNameToFolderMapping("subway-spb.invalid",assets,CoreWebView2HostResourceAccessKind.DenyCors);
     core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);

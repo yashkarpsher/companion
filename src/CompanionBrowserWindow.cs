@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -44,7 +44,11 @@ public partial class CompanionBrowserWindow : Window {
  public string HomeProvider {get;set;}
  public event Action RequestGameMode;public event Action<double> VolumeChanged;
  public double Volume {get{return volumeSlider.Value;}set{volumeSlider.Value=CompanionBrowserAudio.Normalize(value);}}
- public bool InputLocked {get{return inputGate.Locked;}set{if(value){EndBrowserDrag();if(controlsWindow!=null)controlsWindow.Hide();if(menuButton.ContextMenu!=null)menuButton.ContextMenu.IsOpen=false;if(compactMenuButton!=null&&compactMenuButton.ContextMenu!=null)compactMenuButton.ContextMenu.IsOpen=false;CloseLibrary();}if(value){if(addressPopup!=null)addressPopup.IsOpen=false;}inputGate.Locked=value;}}
+ public bool InputLocked {get{return inputGate.Locked;}set{if(value){EndBrowserDrag();if(controlsWindow!=null)controlsWindow.Hide();if(menuButton.ContextMenu!=null)menuButton.ContextMenu.IsOpen=false;if(compactMenuButton!=null&&compactMenuButton.ContextMenu!=null)compactMenuButton.ContextMenu.IsOpen=false;CloseLibrary();}if(value){if(addressPopup!=null)addressPopup.IsOpen=false;}inputGate.Locked=value;if(value){LockEngine();ReleasePageHover();}else engineGate.Unlock();}}
+ readonly CompanionEngineGate engineGate=new CompanionEngineGate();
+ void LockEngine(){try{var page=pages.FirstOrDefault(x=>x.Ready&&!x.Closed);if(page!=null)engineGate.Lock(page.View.CoreWebView2.BrowserProcessId);}catch(InvalidOperationException){}catch(COMException){}}
+ // Иначе страница продолжает считать, что курсор стоит на ссылке или на плеере.
+ async void ReleasePageHover(){foreach(var page in pages.ToArray()){if(!page.Ready||page.Closed)continue;try{await page.View.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent","{\"type\":\"mouseMoved\",\"x\":-10,\"y\":-10}");}catch(Exception){}}}
  public bool BackgroundPlayback {get{return backgroundPlayback;}set{backgroundPlayback=value;ApplyBackgroundPlayback();}}
  public static string HomeUrl(string provider){return provider=="yandex"?"https://ya.ru/":"https://www.google.com/";}
  public static string ResolveAddress(string text,string provider){
@@ -146,7 +150,7 @@ public partial class CompanionBrowserWindow : Window {
   if(page.Ready||page.Loading||page.Closed||disposed||!IsLoaded)return;page.Loading=true;if(page==current)status.Text="Запускаем браузер…";
   try{
    Directory.CreateDirectory(userFolder);if(environmentTask==null)environmentTask=CoreWebView2Environment.CreateAsync(null,userFolder);var environment=await environmentTask;if(disposed||page.Closed)return;
-   await page.View.EnsureCoreWebView2Async(environment);if(disposed||page.Closed)return;var core=page.View.CoreWebView2;core.Settings.AreHostObjectsAllowed=false;core.Settings.IsWebMessageEnabled=false;core.Settings.IsPasswordAutosaveEnabled=false;
+   await page.View.EnsureCoreWebView2Async(environment);if(disposed||page.Closed)return;var core=page.View.CoreWebView2;core.Settings.AreHostObjectsAllowed=false;core.Settings.IsWebMessageEnabled=false;core.Settings.IsPasswordAutosaveEnabled=false;core.Settings.IsStatusBarEnabled=false;
    core.NavigationStarting+=(s,e)=>{if(page.Closed)return;Uri uri;if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out uri)||(uri.Scheme!="http"&&uri.Scheme!="https")){e.Cancel=true;if(page==current)status.Text="Поддерживаются только веб-адреса HTTP и HTTPS.";return;}page.Loading=true;page.Succeeded=false;if(page==current)status.Text="Загрузка…";};
    core.SourceChanged+=(s,e)=>{if(page.Closed)return;page.Url=core.Source;if(page==current){address.Text=page.Url;UpdateBookmark();}if(!e.IsNewDocument&&page.Succeeded)LibraryAction(()=>library.Visit(page.Url,core.DocumentTitle));};
    core.HistoryChanged+=(s,e)=>{if(page==current&&!page.Closed){back.IsEnabled=core.CanGoBack;forward.IsEnabled=core.CanGoForward;}};
@@ -202,7 +206,7 @@ public partial class CompanionBrowserWindow : Window {
  }
  Rect BrowserScreenBounds(){var origin=PointToScreen(new Point());var source=PresentationSource.FromVisual(this);if(source!=null)origin=source.CompositionTarget.TransformFromDevice.Transform(origin);return new Rect(origin,new Size(ActualWidth,ActualHeight));}
  Rect BrowserWorkArea(){var handle=new System.Windows.Interop.WindowInteropHelper(this).Handle;var info=new BrowserMonitorInfo{Size=Marshal.SizeOf(typeof(BrowserMonitorInfo))};if(!GetMonitorInfo(MonitorFromWindow(handle,2),ref info))return SystemParameters.WorkArea;var source=PresentationSource.FromVisual(this);var matrix=source==null?Matrix.Identity:source.CompositionTarget.TransformFromDevice;return new Rect(matrix.Transform(new Point(info.Work.Left,info.Work.Top)),matrix.Transform(new Point(info.Work.Right,info.Work.Bottom)));}
- void UpdateHoverControls(){CursorPoint cursor;if(GetCursorPos(out cursor))UpdateHoverControls(new Point(cursor.X,cursor.Y));}
+ void UpdateHoverControls(){if(InputLocked)LockEngine();CursorPoint cursor;if(GetCursorPos(out cursor))UpdateHoverControls(new Point(cursor.X,cursor.Y));}
  void SyncFloatingControls(){
   if(!viewMode||controlsWindow==null||disposed||!IsVisible)return;
   var fit=PlaceBrowserPanel(BrowserScreenBounds(),BrowserWorkArea());controlsWindow.Width=fit.Width;controlsWindow.Height=fit.Height;controlsWindow.Left=fit.Left;controlsWindow.Top=fit.Top;controlsWindow.Topmost=Topmost;

@@ -23,7 +23,7 @@ public partial class Companion {
   sectionDialogTitle=Text("",18);sectionDialogTitle.VerticalAlignment=VerticalAlignment.Center;sectionDialogTitle.Margin=new Thickness(0);header.Children.Add(sectionDialogTitle);body.Children.Add(header);
   Grid.SetRow(tabs,1);body.Children.Add(tabs);
   sectionDialogLayer.PreviewMouseWheel+=ScrollMainWheel;root.SizeChanged+=(s,e)=>SizeSectionDialog();SizeSectionDialog();
-  PreviewKeyDown+=(s,e)=>{if(sectionDialogOpen&&e.Key==Key.Escape){e.Handled=true;CloseSectionDialog();}};
+  PreviewKeyDown+=(s,e)=>{if(sectionDialogOpen&&e.Key==Key.Escape&&!EscapeBelongsToField()){e.Handled=true;CloseSectionDialog();}};
   Deactivated+=(s,e)=>{if(!workspaceInstalled)CloseSectionDialog(false);};
   IsVisibleChanged+=(s,e)=>{if(!IsVisible&&!workspaceInstalled)CloseSectionDialog(false,true);};
  }

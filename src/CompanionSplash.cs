@@ -34,10 +34,12 @@ public partial class Companion {
  bool startupSplashPending;
  static void RunWithSplash(){
   try{
-   Log("start");var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+   TrimLog(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"startup.log"));Log("start");var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
    app.DispatcherUnhandledException+=(s,e)=>{Log(e.Exception.ToString());MessageBox.Show("Не удалось выполнить действие: "+e.Exception.Message,"Majestic Companion");e.Handled=true;};
    // Construct hidden first: duplicate launches use the existing instance without a new splash.
    var main=new Companion();main.startupSplashPending=true;app.MainWindow=main;
+   // Выключение Windows не должно ждать ответа на вопрос об активных таймерах.
+   app.SessionEnding+=(s,e)=>{main.exiting=true;main.Save();};
    app.Startup+=async(s,e)=>{
     CompanionSplash splash=null;
     try{splash=new CompanionSplash(main.Resources);await splash.PlayAsync();}catch(Exception error){Log("splash: "+error);if(splash!=null&&splash.IsVisible)splash.Close();}

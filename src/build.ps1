@@ -13,6 +13,7 @@ if (Test-Path -LiteralPath ($neonBackground + '.sha256')) {
 }
 $runnerSource = Join-Path $PSScriptRoot 'Games\SubwaySaintPetersburg'
 if (Test-Path -LiteralPath $runnerSource) {
+ Add-Type -AssemblyName System.IO.Compression
  Add-Type -AssemblyName System.IO.Compression.FileSystem
  foreach ($firstPart in @(Get-ChildItem -LiteralPath $runnerSource -Filter '*.part000' -File -Recurse)) {
   $assetPath = $firstPart.FullName.Substring(0,$firstPart.FullName.Length - 8)
@@ -81,6 +82,13 @@ $buildArguments += (Join-Path $PSScriptRoot 'CompanionWidgets.cs')
 $buildArguments += (Join-Path $PSScriptRoot 'CompanionTimerSchedule.cs')
 $buildArguments += (Join-Path $PSScriptRoot 'CompanionArcade.cs')
 $buildArguments += (Join-Path $PSScriptRoot 'CompanionSavings.cs')
+$buildArguments += (Join-Path $PSScriptRoot 'CompanionComfort.cs')
+$buildArguments += (Join-Path $PSScriptRoot 'CompanionLists.cs')
+$buildArguments += (Join-Path $PSScriptRoot 'CompanionPriceCheck.cs')
+# Распознавание текста (Windows.Media.Ocr) из Windows 10/11
+$winMetadata = Join-Path $env:WINDIR 'System32\WinMetadata'
+foreach ($winmd in @('Windows.Foundation','Windows.Globalization','Windows.Graphics','Windows.Media','Windows.Storage')) { $buildArguments += '/reference:' + (Join-Path $winMetadata ($winmd + '.winmd')) }
+$buildArguments += @(('/reference:' + (Join-Path $framework 'System.Runtime.dll')),('/reference:' + (Join-Path $framework 'System.Runtime.WindowsRuntime.dll')),('/reference:' + (Join-Path $framework 'System.Runtime.InteropServices.WindowsRuntime.dll')))
 $buildArguments += (Join-Path $PSScriptRoot 'CompanionGameVolume.cs')
 $buildArguments += (Join-Path $PSScriptRoot 'CompanionFlightVisual.cs')
 $buildArguments += (Join-Path $PSScriptRoot 'CompanionRunner3D.cs')

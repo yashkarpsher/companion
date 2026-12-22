@@ -31,5 +31,5 @@ public partial class Companion {
  void Summary(){double net=data.Entries.Where(t=>t.Date.Date==DateTime.Today).Sum(t=>t.Income?t.Amount:-t.Amount);if(dashboardTasks!=null)dashboardTasks.Text="Дела "+data.Tasks.Count(t=>t.Done)+"/"+data.Tasks.Count;UpdateWorkspaceMetrics();if(dashboardIncome!=null)dashboardIncome.Text="За сегодня  "+(net<0?"− ":"")+Cash(Math.Abs(net));}
  void TimerTab(){BuildWorkspaceTimers();}
  void RenderTimers(){RenderWorkspaceTimers();}
- void UpdateTimerVisuals(){foreach(var timer in data.Timers){if(timerRings.ContainsKey(timer.Id))timerRings[timer.Id].Progress=Left(timer)/timer.Duration;if(timerStates.ContainsKey(timer.Id))timerStates[timer.Id].Text=Left(timer)<=0?"●  ТАЙМЕР ЗАВЕРШЁН":timer.End==0?"●  НА ПАУЗЕ":"●  ДО "+DateTimeOffset.FromUnixTimeMilliseconds(timer.End).LocalDateTime.ToString("dd.MM.yyyy · HH:mm");}}
+ void UpdateTimerVisuals(){foreach(var timer in data.Timers){if(timerRings.ContainsKey(timer.Id))timerRings[timer.Id].Progress=Left(timer)/timer.Duration;if(timerStates.ContainsKey(timer.Id))timerStates[timer.Id].Text=Left(timer)<=0?"●  ТАЙМЕР ЗАВЕРШЁН":timer.End==0?"●  НА ПАУЗЕ":"●  ДО "+DateTimeOffset.FromUnixTimeMilliseconds(timer.End).LocalDateTime.ToString("dd.MM.yyyy · HH:mm");}UpdateCompactTimers();}
 }

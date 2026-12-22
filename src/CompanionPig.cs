@@ -80,7 +80,7 @@ public sealed class CompanionPigWindow : Window {
    Directory.CreateDirectory(profileFolder);
    var env=await CoreWebView2Environment.CreateAsync(null,profileFolder);
    if(disposed)return;await view.EnsureCoreWebView2Async(env);if(disposed)return;
-   audioEnvironment=env;var core=view.CoreWebView2;ApplyGameVolume();audioRefresh.Start();
+   audioEnvironment=env;var core=view.CoreWebView2;ApplyGameVolume();audioRefresh.Start();var cleanup=Task.Run(()=>Companion.CleanupOldGameAssets(gameFolder));
    core.Settings.AreHostObjectsAllowed=false;core.Settings.IsWebMessageEnabled=false;
    core.Settings.AreDefaultContextMenusEnabled=false;core.Settings.AreDevToolsEnabled=false;
    core.SetVirtualHostNameToFolderMapping("mister-svin.invalid",gameFolder,CoreWebView2HostResourceAccessKind.DenyCors);
