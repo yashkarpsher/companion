@@ -98,7 +98,7 @@ public partial class Companion {
   else if(id==19){quickBinding=next;data.QuickNoteHotkey=name;what="быстрая заметка";}else{priceBinding=next;data.PriceHotkey=name;what="проверка цены";}
   RegisterAllHotkeys();Save();UpdateOverlayHelp();Say("Клавиши сохранены: "+name+" - "+what+"."+(HotkeyOwned(id)?"":" Их использует и другая программа, поэтому сработают обе."));
  }
- bool HotkeyOwned(int id){return id==17?showHotkeyRegistered:id==18?inputHotkeyRegistered:id==19?quickHotkeyRegistered:priceHotkeyRegistered;} void UpdateOverlayHelp(){if(tray!=null)tray.Text="Companion · "+ShowBinding;if(feedback!=null)feedback.Text="v"+GetType().Assembly.GetName().Version.ToString(3)+" · "+(gameInputLocked?"Режим игры · "+InputBinding+" - вернуть управление":"Готов к работе · "+InputBinding+" - в игру · "+ShowBinding+" - окно");}
+ bool HotkeyOwned(int id){return id==17?showHotkeyRegistered:id==18?inputHotkeyRegistered:id==19?quickHotkeyRegistered:priceHotkeyRegistered;} void UpdateOverlayHelp(){if(tray!=null)tray.Text="Companion · "+ShowBinding;if(browserWindow!=null)browserWindow.GameHotkey=InputBinding.ToString();if(todayHint!=null)todayHint.Text=InputBinding+" - мышь в игру и обратно   ·   "+ShowBinding+" - скрыть окно   ·   "+PriceBinding+" - цена с экрана";}
  // Снимает и заново ставит все сочетания. Если Windows отдала сочетание другой программе,
  // следим за клавишами сами: функция работает в любом случае.
  void RegisterAllHotkeys(){
@@ -139,15 +139,6 @@ public partial class Companion {
   };
   editor.PreviewKeyUp+=(s,e)=>{Key key=e.Key==Key.System?e.SystemKey:e.Key;if(pending&&key!=Key.LeftCtrl&&key!=Key.RightCtrl&&key!=Key.LeftAlt&&key!=Key.RightAlt&&key!=Key.LeftShift&&key!=Key.RightShift)Keyboard.ClearFocus();};
   editor.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Tab)return;e.Handled=true;if((Keyboard.Modifiers&ModifierKeys.Windows)!=0)return;Key key=e.Key==Key.System?e.SystemKey:e.Key;uint mods=0;if((Keyboard.Modifiers&ModifierKeys.Control)!=0)mods|=2;if((Keyboard.Modifiers&ModifierKeys.Alt)!=0)mods|=1;if((Keyboard.Modifiers&ModifierKeys.Shift)!=0)mods|=4;try{var candidate=new CompanionHotkey{Modifiers=mods,VirtualKey=KeyInterop.VirtualKeyFromKey(key)};editor.Text=CompanionHotkey.Parse(candidate.ToString()).ToString();pending=true;}catch(ArgumentException error){if(key!=Key.LeftCtrl&&key!=Key.RightCtrl&&key!=Key.LeftAlt&&key!=Key.RightAlt&&key!=Key.LeftShift&&key!=Key.RightShift)tell(error.Message);}};return editor;
- }
- void OverlaySettings(StackPanel body){QuickNoteSettings(body);PriceCheckSettings(body);
-  body.Children.Add(Text("Управление в игре",17));body.Children.Add(Text("Режим игры пропускает мышь сквозь окна помощника и браузера. Клики остаются игре, а курсор над окнами не виден. Повторное нажатие сочетания возвращает мышь на браузер.",11,"Muted"));
-  body.Children.Add(Btn("Включить режим игры",()=>Safe(()=>SetGameInput(true)),true));
-  var hideCursor=new CheckBox{Content="Прятать курсор над окнами Companion в режиме игры",IsChecked=data.HideCursorInGame??true,Margin=new Thickness(0,4,0,12)};Resource(hideCursor,Control.ForegroundProperty,"Text");hideCursor.Click+=(s,e)=>{data.HideCursorInGame=hideCursor.IsChecked==true;Save();};body.Children.Add(hideCursor);
-  body.Children.Add(Text("Горячие клавиши",17));body.Children.Add(Text("Показать / скрыть уже запущенный помощник",11,"Muted"));showKeyEditor=HotkeyEditor("Клавиши показа окна",17);body.Children.Add(showKeyEditor);
-  body.Children.Add(Text("Игра / управление окнами",11,"Muted"));inputKeyEditor=HotkeyEditor("Клавиши управления мышью",18);body.Children.Add(inputKeyEditor);
-  body.Children.Add(Btn("Вернуть стандартные",()=>Safe(()=>{if(ShowBinding.ToString()=="Ctrl+Shift+G"){ChangeHotkey(17,"Ctrl+Alt+Shift+F12");}ChangeHotkey(18,"Ctrl+Shift+G");ChangeHotkey(17,"Ctrl+Shift+M");showKeyEditor.Text=ShowBinding.ToString();inputKeyEditor.Text=InputBinding.ToString();})));
-  body.Children.Add(Text("Щёлкни по полю и нажми нужное сочетание: оно применится сразу. Внизу окна появится подтверждение или причина отказа. Помощник должен оставаться запущенным, в том числе в трее. Ярлыки и автозапуск не создаются.",11,"Muted"));
  }
  void TrackExternalWindow(){IntPtr foreground=GetForegroundWindow();if(foreground!=IntPtr.Zero&&!OurWindow(foreground))lastExternalWindow=foreground;}
  bool OurWindow(IntPtr hwnd){return (priceWindow!=null&&new WindowInteropHelper(priceWindow).Handle==hwnd)||(priceSnip!=null&&new WindowInteropHelper(priceSnip).Handle==hwnd)||(miniPanel!=null&&new WindowInteropHelper(miniPanel).Handle==hwnd)||widgets.Any(w=>new WindowInteropHelper(w).Handle==hwnd)||(quickNoteWindow!=null&&new WindowInteropHelper(quickNoteWindow).Handle==hwnd)|| hwnd==new WindowInteropHelper(this).Handle||(browserWindow!=null&&browserWindow.OwnsWindow(hwnd))||(miniDock!=null&&hwnd==new WindowInteropHelper(miniDock).Handle)||(notice!=null&&hwnd==new WindowInteropHelper(notice).Handle);}

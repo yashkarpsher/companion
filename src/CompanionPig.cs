@@ -14,10 +14,10 @@ using Microsoft.Web.WebView2.Wpf;
 public partial class Companion {
  CompanionPigWindow pigWindow;
  void BuildPigGame(){
-  var body=Stack();body.Children.Add(Text("♠  МИСТЕР СВИН",12,"Accent"));
-  body.Children.Add(Text("Сундучок",18));body.Children.Add(Text("Карты со свином · без интернета",12,"Muted"));
+  var body=Stack();body.Children.Add(Text("Мистер Свин",12,"Accent"));
+  body.Children.Add(Text("Сундучок",14));body.Children.Add(Text("Собери по четыре карты",12,"Muted"));
   var tile=Btn("",()=>{if(!gameReorderEditing)Safe(OpenPigGame);});tile.Content=body;tile.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-  tile.Padding=new Thickness(16);tile.Margin=new Thickness(0,0,12,12);tile.MinHeight=126;
+  tile.Padding=new Thickness(16);tile.Margin=new Thickness(0,0,12,12);tile.MinHeight=100;
   AutomationProperties.SetName(tile,"Играть: Мистер Свин - Сундучок");arcadeTiles.Children.Add(tile);
  }
  public static string EnsurePigAssets(string folder){

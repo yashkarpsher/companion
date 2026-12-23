@@ -14,7 +14,7 @@ using Microsoft.Web.WebView2.Wpf;
 public partial class Companion {
  CompanionRunner3DWindow runner3DWindow;
  void OpenRunner3D(){
-  CloseCardGames();CloseHelp();CloseArcade();CloseSectionDialog(false,true);
+  CloseCardGames();CloseHelp();CloseArcade();
   if(runner3DWindow==null){
    runner3DWindow=new CompanionRunner3DWindow(Resources,Folder,MiniGameVolume);
    runner3DWindow.Topmost=data.Top;

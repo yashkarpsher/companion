@@ -25,7 +25,7 @@ using Forms = System.Windows.Forms;
 // (продажи за последние 30 дней, по каждому серверу).
 
 public class FletcherPriceServer {public string serverId{get;set;}public string serverName{get;set;}public double totalCount{get;set;}public double soldCount{get;set;}public double averagePrice{get;set;}public double minPrice{get;set;}public double maxPrice{get;set;}}
-public class FletcherPriceRow {public string key{get;set;}public string category{get;set;}public string name{get;set;}public string image{get;set;}public string gender{get;set;}public string clothesType{get;set;}public double totalCount{get;set;}public double soldCount{get;set;}public double averagePrice{get;set;}public double minPrice{get;set;}public double maxPrice{get;set;}public List<FletcherPriceServer> servers{get;set;}}
+public class FletcherPriceRow {public string key{get;set;}public string category{get;set;}public string name{get;set;}public string image{get;set;}public FletcherPriceRef @ref{get;set;}public string gender{get;set;}public string clothesType{get;set;}public double totalCount{get;set;}public double soldCount{get;set;}public double averagePrice{get;set;}public double minPrice{get;set;}public double maxPrice{get;set;}public List<FletcherPriceServer> servers{get;set;}}
 public class FletcherPriceResponse {public string status{get;set;}public string updatedAt{get;set;}public int total{get;set;}public List<FletcherPriceRow> rows{get;set;}}
 public sealed class FletcherLookup {public List<FletcherPriceRow> Matches=new List<FletcherPriceRow>();public string UpdatedAt;public bool Exact;}
 
@@ -147,7 +147,7 @@ public sealed class PriceSnipWindow : Window {
 }
 
 public partial class Companion {
- Window priceWindow,priceSnip;TextBox priceQuery;TextBlock priceStatus,priceFooter;StackPanel priceBody;int priceRequest;
+ Window priceWindow,priceSnip;TextBox priceQuery;TextBlock priceStatus;StackPanel priceBody;int priceRequest;
  FletcherPriceRow priceRow;List<FletcherPriceRow> priceMatches=new List<FletcherPriceRow>();string priceUpdated;IntPtr priceReturnWindow;
  CompanionHotkey priceBinding;TextBox priceKeyEditor;bool priceHotkeyRegistered;
  CompanionHotkey PriceBinding {get{return priceBinding??CompanionHotkey.OrDefault(data.PriceHotkey,"Ctrl+Shift+P");}}
@@ -162,12 +162,6 @@ public partial class Companion {
   }
  }
  void SchedulePriceSelfTest(){Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,(Action)(()=>{if(startupSplashPending){var wait=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(300)};wait.Tick+=(s,e)=>{if(startupSplashPending)return;wait.Stop();RunPriceSelfTest();};wait.Start();}else RunPriceSelfTest();}));}
- void PriceCheckSettings(StackPanel body){
-  body.Children.Add(Text("Цена по скриншоту",17));
-  body.Children.Add(Text("Нажми сочетание в игре и обведи название предмета. Companion распознает текст и покажет цены маркетплейса с Fletcher Wiki: сколько продано за 30 дней, средняя, минимальная и максимальная цена, по твоему серверу и по всем.",11,"Muted"));
-  priceKeyEditor=HotkeyEditor("Клавиши проверки цены",20);body.Children.Add(priceKeyEditor);
-  body.Children.Add(Btn("Найти по названию",()=>ShowPriceWindow(null,"")));
- }
 
  // ---- Шаг 1: стоп-кадр и выбор области ----
  void StartPriceCheck(){
@@ -203,60 +197,14 @@ public partial class Companion {
   if(request!=priceRequest||priceBody==null)return;
   priceMatches=lookup.Matches;if(lookup.UpdatedAt!=null)priceUpdated=lookup.UpdatedAt;
   if(priceMatches.Count==0){ShowPriceProblem("Ничего похожего на «"+query+"» в таблице цен нет. Поправь название в поле выше и нажми Enter.");return;}
-  priceStatus.Text=lookup.Exact?"Найдено.":"Точного совпадения нет. Показан самый похожий предмет, ниже другие варианты.";
+  priceStatus.Text=lookup.Exact?"":"Точного совпадения нет, показан самый похожий.";
   ShowPriceRow(priceMatches[0]);
  }
  void ShowPriceProblem(string message){if(priceBody==null)return;priceStatus.Text=message;priceBody.Children.Clear();}
 
- // Панель цен (поиск, статус, результат, подвал). Одна и та же сборка используется
- // в окне поверх игры и на странице «Цены» главного окна; активна та, куда идёт вывод.
- sealed class PricePanelParts{public TextBox Query;public TextBlock Status,Footer;public StackPanel Body;public DockPanel Search,FooterRow;}
- PricePanelParts pricePageParts,priceWindowParts;
- void UsePriceParts(PricePanelParts parts){priceQuery=parts==null?null:parts.Query;priceStatus=parts==null?null:parts.Status;priceBody=parts==null?null:parts.Body;priceFooter=parts==null?null:parts.Footer;}
- PricePanelParts BuildPriceParts(){
-  var parts=new PricePanelParts();
-  parts.Search=new DockPanel();var find=Btn("Найти",()=>{UsePriceParts(parts);RunPriceSearch(parts.Query.Text);},true);find.Margin=new Thickness(6,0,0,8);find.MinHeight=44;DockPanel.SetDock(find,Dock.Right);parts.Search.Children.Add(find);
-  parts.Query=Input("Название предмета");parts.Query.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;UsePriceParts(parts);RunPriceSearch(parts.Query.Text);}};parts.Search.Children.Add(parts.Query);
-  parts.Status=Text("",11,"Muted");parts.Body=Stack();
-  parts.FooterRow=new DockPanel{Margin=new Thickness(0,10,0,0)};var site=Btn("Открыть сайт",()=>Safe(()=>OpenBrowser(FletcherPrices.SiteUrl)));site.Margin=new Thickness(6,0,0,0);site.FontSize=11;site.MinHeight=28;site.Padding=new Thickness(10,4,10,4);DockPanel.SetDock(site,Dock.Right);parts.FooterRow.Children.Add(site);
-  parts.Footer=Text("Данные Fletcher Wiki · продажи за последние 30 дней",10,"Muted");parts.Footer.Margin=new Thickness(0);parts.Footer.VerticalAlignment=VerticalAlignment.Center;parts.FooterRow.Children.Add(parts.Footer);
-  return parts;
- }
- void ShowPriceWindow(Rect? pixelArea,string initial){
-  if(priceWindow==null){
-   var window=new Window{Title="Companion · Цена на маркетплейсе",Width=410,Height=600,MinWidth=320,MinHeight=300,WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,Topmost=true,ShowInTaskbar=false,ResizeMode=ResizeMode.CanResizeWithGrip,Resources=Resources};
-   var layout=new Grid{Margin=new Thickness(16)};for(int i=0;i<5;i++)layout.RowDefinitions.Add(new RowDefinition{Height=i==3?new GridLength(1,GridUnitType.Star):GridLength.Auto});
-   var header=new DockPanel{Margin=new Thickness(0,0,0,10)};var close=Btn("×",()=>{if(priceWindow!=null)priceWindow.Close();});close.Width=34;close.MinHeight=30;close.Padding=new Thickness(0);close.Margin=new Thickness(0);close.ToolTip="Закрыть (Esc)";DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);var title=Text("Цена на маркетплейсе",17);title.Margin=new Thickness(0);title.VerticalAlignment=VerticalAlignment.Center;header.Children.Add(title);layout.Children.Add(header);
-   var parts=BuildPriceParts();Grid.SetRow(parts.Search,1);layout.Children.Add(parts.Search);Grid.SetRow(parts.Status,2);layout.Children.Add(parts.Status);
-   var scroll=new ScrollViewer{Content=parts.Body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Padding=new Thickness(0,0,4,0)};Grid.SetRow(scroll,3);layout.Children.Add(scroll);Grid.SetRow(parts.FooterRow,4);layout.Children.Add(parts.FooterRow);
-   var border=new Border{CornerRadius=new CornerRadius(16),BorderThickness=new Thickness(1),Child=layout};Resource(border,Border.BackgroundProperty,"DockBg");Resource(border,Border.BorderBrushProperty,"Line");window.Content=border;
-   window.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape){e.Handled=true;window.Close();}};
-   window.Closed+=(s,e)=>{priceWindow=null;priceInputGate=null;priceWindowParts=null;priceRequest++;UsePriceParts(PricePageVisible?pricePageParts:null);if(priceHidMain){priceHidMain=false;Reveal();}else ReturnToGame();};
-   CompanionWindowDrag.Attach(window,()=>false);priceWindow=window;priceWindowParts=parts;priceInputGate=new CompanionInputGate(window);
-  }
-  UsePriceParts(priceWindowParts);
-  PlacePriceWindow(pixelArea);if(initial!=null){priceQuery.Text=initial;priceStatus.Text="Впиши название и нажми Enter. Быстрее - клавишами "+PriceBinding+" прямо в игре.";priceBody.Children.Clear();}
-  priceWindow.Show();priceWindow.Activate();if(initial!=null)priceQuery.Focus();
- }
+ // Серверы Majestic на 23.12.2026; новые добавятся из ответа сайта.
+ static readonly string[] priceServerNames={"New York","Detroit","Chicago","San Francisco","Atlanta","San Diego","Los Angeles","Miami","Las Vegas","Washington","Dallas","Boston","Houston","Seattle","Phoenix","Denver","Portland","Orlando","Memphis"};
 
- // ---- Страница «Цены» в левом меню главного окна ----
- ScrollViewer workspacePrices;TextBlock pricePageHint;bool priceHidMain;
- bool PricePageVisible {get{return workspaceInstalled&&workspacePrices!=null&&workspaceMode=="prices"&&!designing&&!compact&&IsVisible;}}
- void BuildPricePage(){
-  var page=Stack();page.Children.Add(Text("Цены маркетплейса",24));page.Children.Add(Text("Fletcher Wiki: сколько продано и почём за последние 30 дней, по твоему серверу и по всем.",12,"Muted"));
-  var start=Stack();var snap=Btn("⌖  Обвести название на экране",StartPriceCheckFromMain,true);snap.MinHeight=44;snap.FontSize=14;snap.HorizontalAlignment=HorizontalAlignment.Left;snap.ToolTip="Главное окно спрячется, обведи название предмета мышкой";start.Children.Add(snap);
-  pricePageHint=Text("",11,"Muted");pricePageHint.Margin=new Thickness(0,4,0,0);start.Children.Add(pricePageHint);page.Children.Add(Card(start));
-  page.Children.Add(Text("Или впиши название",13));pricePageParts=BuildPriceParts();pricePageParts.Status.Text="Например: Черная куртка с кардиганом и узором. Можно часть названия.";
-  page.Children.Add(pricePageParts.Search);page.Children.Add(pricePageParts.Status);page.Children.Add(pricePageParts.Body);page.Children.Add(pricePageParts.FooterRow);
-  workspacePrices=new ScrollViewer{Content=page,Visibility=Visibility.Collapsed,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Padding=new Thickness(0,0,6,0)};
-  Grid.SetRow(workspacePrices,1);Grid.SetRowSpan(workspacePrices,2);workspaceContent.Children.Add(workspacePrices);
- }
- void ShowWorkspacePrices(){
-  CloseCardGames();CloseHelp();CloseArcade();if(compact)SetCompact(false);designing=false;workspaceMode="prices";ApplyWorkspaceVisibility();
-  if(priceWindow!=null)priceWindow.Close();UsePriceParts(pricePageParts);
-  pricePageHint.Text="В игре то же самое - клавишами "+PriceBinding+".";
-  workspacePrices.ScrollToTop();Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,(Action)(()=>{if(PricePageVisible)pricePageParts.Query.Focus();}));
- }
  // Главное окно закрыло бы игру на снимке: прячем его, потом возвращаем.
  void StartPriceCheckFromMain(){
   priceHidMain=true;Hide();var delay=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(350)};delay.Tick+=(s,e)=>{delay.Stop();StartPriceCheck();if(priceSnip==null&&priceWindow==null&&priceHidMain){priceHidMain=false;Reveal();}};delay.Start();
@@ -271,48 +219,10 @@ public partial class Companion {
   priceWindow.Width=width;priceWindow.Height=height;priceWindow.Left=Math.Max(work.Left,Math.Min(x,work.Right-width));priceWindow.Top=Math.Max(work.Top,Math.Min(y,work.Bottom-height));
  }
 
- static string KindText(FletcherPriceRow row){string kind=row.category=="clothes"?"Одежда":row.category=="items"?"Предмет":String.IsNullOrEmpty(row.category)?"Предмет":row.category;if(row.gender=="male")kind+=" · мужская";else if(row.gender=="female")kind+=" · женская";return kind;}
+ static string KindText(FletcherPriceRow row){string kind=row.category=="clothes"?"Одежда":row.category=="items"?"Предмет":row.category=="transport"?"Транспорт":row.category=="houses"?"Дом":String.IsNullOrEmpty(row.category)?"Предмет":row.category;if(row.gender=="male")kind+=" · мужская";else if(row.gender=="female")kind+=" · женская";return kind;}
  string Count(double n){return n.ToString("N0",CultureInfo.GetCultureInfo("ru-RU"))+" шт";}
  FletcherPriceServer ChosenServer(FletcherPriceRow row){return String.IsNullOrEmpty(data.PriceServer)?null:row.servers.FirstOrDefault(s=>s.serverId==data.PriceServer);}
- string ChosenServerName(FletcherPriceRow row){if(String.IsNullOrEmpty(data.PriceServer))return "Все серверы";var server=row.servers.FirstOrDefault(s=>s.serverId==data.PriceServer);return server!=null?server.serverName:data.PriceServerName??data.PriceServer;}
 
- void ShowPriceRow(FletcherPriceRow row){
-  if(priceBody==null)return;priceRow=row;priceBody.Children.Clear();
-  // Карточка предмета
-  var head=new DockPanel();var picture=new Border{Width=78,Height=78,CornerRadius=new CornerRadius(10),Margin=new Thickness(0,0,12,0),VerticalAlignment=VerticalAlignment.Top};Resource(picture,Border.BackgroundProperty,"Field");
-  LoadPriceImage(picture,row);
-  DockPanel.SetDock(picture,Dock.Left);head.Children.Add(picture);var names=Stack();var name=Text(row.name,16);names.Children.Add(name);names.Children.Add(Text(KindText(row),11,"Muted"));head.Children.Add(names);
-  var card=Stack();card.Children.Add(head);
-  // Выбор сервера
-  var serverButton=Btn("Сервер: "+ChosenServerName(row)+"  ▾",()=>{});serverButton.HorizontalAlignment=HorizontalAlignment.Left;serverButton.Margin=new Thickness(0,12,0,10);serverButton.FontSize=12;serverButton.ToolTip="Выбери свой сервер: Companion запомнит его";
-  serverButton.Click+=(s,e)=>{var menu=CreateMiniMenu();menu.MaxHeight=420;AddMiniMenu(menu,"Все серверы",()=>{data.PriceServer=null;data.PriceServerName=null;Save();ShowPriceRow(row);});foreach(var server in row.servers.OrderBy(x=>ServerOrder(x.serverId))){var item=server;AddMiniMenu(menu,item.serverName+(item.soldCount>0?"  ·  "+Count(item.soldCount):""),()=>{data.PriceServer=item.serverId;data.PriceServerName=item.serverName;Save();ShowPriceRow(row);});}menu.PlacementTarget=serverButton;menu.Placement=PlacementMode.Bottom;menu.IsOpen=true;};
-  card.Children.Add(serverButton);
-  var chosen=ChosenServer(row);
-  if(!String.IsNullOrEmpty(data.PriceServer)&&chosen==null)card.Children.Add(Text("На этом сервере предмет за 30 дней не продавался. Ниже - по всем серверам.",12,"Accent"));
-  double sold=chosen!=null?chosen.soldCount:row.soldCount,average=chosen!=null?chosen.averagePrice:row.averagePrice,min=chosen!=null?chosen.minPrice:row.minPrice,max=chosen!=null?chosen.maxPrice:row.maxPrice,listed=chosen!=null?chosen.totalCount:row.totalCount;
-  if(chosen==null&&!String.IsNullOrEmpty(data.PriceServer)){sold=row.soldCount;average=row.averagePrice;min=row.minPrice;max=row.maxPrice;listed=row.totalCount;}
-  card.Children.Add(Text("СРЕДНЯЯ ЦЕНА"+(chosen!=null?" · "+chosen.serverName.ToUpperInvariant():" · ВСЕ СЕРВЕРЫ"),10,"Muted"));
-  var big=Text(sold>0?Cash(average):"нет продаж",30,"Accent");big.Margin=new Thickness(0,0,0,6);card.Children.Add(big);
-  card.Children.Add(PriceFacts(new[]{"Продано",Count(sold)},new[]{"Мин.",Cash(min)},new[]{"Макс.",Cash(max)}));
-  if(listed>0)card.Children.Add(Text("Сейчас выставлено: "+Count(listed),12,"Muted"));
-  if(sold>0&&sold<5)card.Children.Add(Text("Продаж мало - цена может быть случайной.",11,"Muted"));
-  if(sold>0&&max>average*4)card.Children.Add(Text("Мин. и макс. часто искажены единичными сделками (по $1 или «для своих»). Ориентируйся на среднюю.",11,"Muted"));
-  if(chosen!=null)card.Children.Add(Text("Все серверы: продано "+Count(row.soldCount)+" · средняя "+Cash(row.averagePrice),12,"Text"));
-  priceBody.Children.Add(Card(card));
-  // По серверам
-  var list=row.servers.Where(x=>x.soldCount>0).OrderByDescending(x=>x.soldCount).ToList();
-  if(list.Count>0){
-   priceBody.Children.Add(Text("ПО СЕРВЕРАМ · ПРОДАНО · СРЕДНЯЯ",10,"Muted"));var table=new Grid{Margin=new Thickness(0,2,0,14)};table.ColumnDefinitions.Add(new ColumnDefinition());table.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});table.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(96)});
-   for(int i=0;i<list.Count;i++){var server=list[i];bool mine=server.serverId==data.PriceServer;table.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});string color=mine?"Accent":"Text";
-    var cells=new[]{Text(server.serverName,12,color),Text(Count(server.soldCount),12,mine?"Accent":"Muted"),Text(Cash(server.averagePrice),12,color)};cells[1].Margin=new Thickness(8,0,8,4);cells[2].TextAlignment=TextAlignment.Right;
-    for(int c=0;c<3;c++){cells[c].Margin=new Thickness(c==1?8:0,0,c==1?8:0,4);if(mine)cells[c].FontWeight=FontWeights.Bold;Grid.SetRow(cells[c],i);Grid.SetColumn(cells[c],c);table.Children.Add(cells[c]);}}
-   priceBody.Children.Add(table);
-  }
-  // Похожие
-  var others=priceMatches.Where(x=>x!=row).ToList();
-  if(others.Count>0){priceBody.Children.Add(Text("ПОХОЖИЕ ПРЕДМЕТЫ",10,"Muted"));foreach(var other in others){var item=other;var button=Btn("",()=>ShowPriceRow(item));button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Margin=new Thickness(0,0,0,6);var line=new DockPanel();var price=Text(item.soldCount>0?Cash(item.averagePrice):"—",12,"Accent");price.Margin=new Thickness(8,0,0,0);DockPanel.SetDock(price,Dock.Right);line.Children.Add(price);var label=Text(item.name+(item.gender=="female"?" (жен.)":item.gender=="male"?" (муж.)":""),12);label.Margin=new Thickness(0);label.TextTrimming=TextTrimming.CharacterEllipsis;label.TextWrapping=TextWrapping.NoWrap;line.Children.Add(label);button.Content=line;priceBody.Children.Add(button);}}
-  DateTime updated;if(priceFooter!=null&&DateTime.TryParse(priceUpdated,CultureInfo.InvariantCulture,DateTimeStyles.AdjustToUniversal|DateTimeStyles.AssumeUniversal,out updated))priceFooter.Text="Fletcher Wiki · за 30 дней · обновлено "+updated.ToLocalTime().ToString("dd.MM HH:mm");
- }
  // ---- Страница Fletcher Wiki в скрытом окне встроенного браузера ----
  // Тот же профиль, что у браузера Companion: если сайт однажды попросит проверку,
  // её можно пройти там, и поиск цен заработает.
@@ -379,5 +289,4 @@ public partial class Companion {
   if(priceRow==row&&target!=null)target.Child=new Image{Source=bitmap,Stretch=Stretch.Uniform,Margin=new Thickness(4)};
  }
  static int ServerOrder(string id){int n;return id!=null&&id.StartsWith("RU")&&Int32.TryParse(id.Substring(2),out n)?n:1000;}
- UIElement PriceFacts(params string[][] facts){var grid=new Grid{Margin=new Thickness(0,0,0,8)};for(int i=0;i<facts.Length;i++){grid.ColumnDefinitions.Add(new ColumnDefinition());var cell=Stack();var label=Text(facts[i][0].ToUpperInvariant(),9,"Muted");label.Margin=new Thickness(0,0,0,2);cell.Children.Add(label);var value=Text(facts[i][1],14);value.Margin=new Thickness(0);cell.Children.Add(value);Grid.SetColumn(cell,i);grid.Children.Add(cell);}return grid;}
 }

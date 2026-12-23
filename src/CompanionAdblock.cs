@@ -174,11 +174,11 @@ public partial class Companion {
  CompanionAdblock adblock;CompanionAdblock Adblock {get{if(adblock==null)adblock=new CompanionAdblock(Folder,()=>data,Save);return adblock;}}
  TextBlock adblockStatus;Button adblockUpdate;bool adblockBusy;
  void AdblockSettings(StackPanel body){
-  var card=Stack();card.Children.Add(Text("Блокировка рекламы",15));card.Children.Add(Text("Встроен uBlock Origin Lite. Для отдельного сайта блокировку можно выключить в меню «⋯» браузера.",11,"Muted"));
-  var on=new CheckBox{Content="Блокировать рекламу и слежку",IsChecked=data.Adblock??true,Margin=new Thickness(0,2,0,8)};Resource(on,Control.ForegroundProperty,"Text");
+  var card=Stack();card.Children.Add(Section("Блокировка рекламы"));
+  var on=new CheckBox{ToolTip="Для отдельного сайта блокировку можно выключить в меню «⋯» браузера",Content="Блокировать рекламу и слежку",IsChecked=data.Adblock??true,Margin=new Thickness(0,2,0,8)};Resource(on,Control.ForegroundProperty,"Text");
   on.Click+=async(s,e)=>{try{await Adblock.SetEnabled(on.IsChecked==true);Say(on.IsChecked==true?"Блокировка рекламы включена. Обнови открытые страницы.":"Блокировка рекламы выключена. Обнови открытые страницы.");}catch(Exception error){Say("Не удалось переключить блокировку: "+error.Message);}};card.Children.Add(on);
   var auto=new CheckBox{Content="Обновлять блокировщик автоматически",IsChecked=data.AdblockAutoUpdate??true,Margin=new Thickness(0,0,0,8)};Resource(auto,Control.ForegroundProperty,"Text");auto.Click+=(s,e)=>{data.AdblockAutoUpdate=auto.IsChecked==true;Save();};card.Children.Add(auto);
-  adblockStatus=Text("",11,"Muted");card.Children.Add(adblockStatus);adblockUpdate=Btn("Обновить сейчас",()=>CheckAdblockUpdate(true));adblockUpdate.HorizontalAlignment=HorizontalAlignment.Left;card.Children.Add(adblockUpdate);body.Children.Add(Card(card));ShowAdblockStatus(null);
+  adblockStatus=Text("",11,"Muted");card.Children.Add(adblockStatus);adblockUpdate=Btn("Обновить сейчас",()=>CheckAdblockUpdate(true));adblockUpdate.HorizontalAlignment=HorizontalAlignment.Left;card.Children.Add(adblockUpdate);body.Children.Add(card);ShowAdblockStatus(null);
   bool scheduled=false;Loaded+=(s,e)=>{if(scheduled)return;scheduled=true;Adblock.Warm();var later=new DispatcherTimer{Interval=TimeSpan.FromSeconds(40)};later.Tick+=(a,b)=>{later.Interval=TimeSpan.FromHours(6);if(!exiting&&(data.AdblockAutoUpdate??true)&&(data.Adblock??true)&&Now-data.AdblockChecked>3L*24*3600*1000)CheckAdblockUpdate(false);};later.Start();Closed+=(a,b)=>later.Stop();};
  }
  void ShowAdblockStatus(string message){

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -15,18 +15,12 @@ public partial class Companion {
  }
  void SyncWallpaperPlacement(){if(wallpaperZoom==null)return;syncingWallpaperPlacement=true;wallpaperZoom.Value=(data.WallpaperZoom??1)*100;wallpaperX.Value=data.WallpaperX??0;wallpaperY.Value=data.WallpaperY??0;syncingWallpaperPlacement=false;UpdateWallpaperTransform();}
  void WallpaperPlacementSettings(StackPanel body){
-  body.Children.Add(Text("Размер и положение картинки",15));
-  body.Children.Add(Text("Меняй масштаб и сдвигай картинку. Изменения сразу видны на фоне.",11,"Muted"));
-  wallpaperZoom=WallpaperPlacementSlider(body,"Масштаб",50,300,(data.WallpaperZoom??1)*100);
-  wallpaperX=WallpaperPlacementSlider(body,"По горизонтали",-100,100,data.WallpaperX??0);
-  wallpaperY=WallpaperPlacementSlider(body,"По вертикали",-100,100,data.WallpaperY??0);
+  wallpaperZoom=SettingSlider(body,"Масштаб картинки",50,300,(data.WallpaperZoom??1)*100);
+  wallpaperX=SettingSlider(body,"По горизонтали",-100,100,data.WallpaperX??0);
+  wallpaperY=SettingSlider(body,"По вертикали",-100,100,data.WallpaperY??0);
   Action apply=()=>{if(syncingWallpaperPlacement)return;data.WallpaperZoom=wallpaperZoom.Value/100;data.WallpaperX=wallpaperX.Value;data.WallpaperY=wallpaperY.Value;UpdateWallpaperTransform();if(ready){wallpaperPlacementSave.Stop();wallpaperPlacementSave.Start();}};
   wallpaperPlacementSave=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(350)};wallpaperPlacementSave.Tick+=(s,e)=>{wallpaperPlacementSave.Stop();Save();};Closed+=(s,e)=>wallpaperPlacementSave.Stop();
   wallpaperZoom.ValueChanged+=(s,e)=>apply();wallpaperX.ValueChanged+=(s,e)=>apply();wallpaperY.ValueChanged+=(s,e)=>apply();
   body.Children.Add(Btn("Сбросить размер и положение",()=>{syncingWallpaperPlacement=true;wallpaperZoom.Value=100;wallpaperX.Value=wallpaperY.Value=0;syncingWallpaperPlacement=false;apply();}));
- }
- Slider WallpaperPlacementSlider(StackPanel body,string title,double min,double max,double value){
-  var header=new DockPanel();var amount=Text(value.ToString("0")+"%",12,"Accent");DockPanel.SetDock(amount,Dock.Right);header.Children.Add(amount);header.Children.Add(Text(title,12));body.Children.Add(header);
-  var slider=new Slider{Minimum=min,Maximum=max,Value=value,TickFrequency=1,IsSnapToTickEnabled=true,SmallChange=1,LargeChange=10,Margin=new Thickness(0,0,0,12)};slider.SetResourceReference(FrameworkElement.StyleProperty,"BrowserVolumeSlider");System.Windows.Automation.AutomationProperties.SetName(slider,title+" картинки");slider.ValueChanged+=(s,e)=>amount.Text=e.NewValue.ToString("0")+"%";body.Children.Add(slider);return slider;
  }
 }

@@ -24,15 +24,15 @@ public partial class Companion {
   foreach(Button tile in arcadeTiles.Children)gameButtons.Add(tile);
   for(int i=0;i<gameButtons.Count;i++)AttachGameReorder(gameButtons[i],GameKeys[i]);
   var controls=new WrapPanel{Margin=new Thickness(0,0,0,6)};
-  gameOrderToggle=Btn("↔ Порядок мини-игр",()=>SetGameReorder(!gameReorderEditing));gameOrderToggle.FontSize=11;
+  gameOrderToggle=Btn("Изменить порядок",()=>SetGameReorder(!gameReorderEditing));gameOrderToggle.FontSize=11;
   gameOrderReset=Btn("Сбросить порядок",()=>{CancelGamePointer();data.GameOrder=NormalizeGameOrder(null);ApplyGameOrder();Save();});gameOrderReset.FontSize=11;gameOrderReset.Visibility=Visibility.Collapsed;
-  controls.Children.Add(gameOrderToggle);controls.Children.Add(gameOrderReset);hero.Children.Insert(hero.Children.IndexOf(arcadeTiles),controls);
-  gameOrderHint=Text("Перетащи плитку на другую - они поменяются местами. Alt + стрелки - обмен с клавиатуры.",11,"Muted");gameOrderHint.Visibility=Visibility.Collapsed;hero.Children.Insert(hero.Children.IndexOf(arcadeTiles),gameOrderHint);
+  controls.Children.Add(gameOrderToggle);controls.Children.Add(gameOrderReset);gamesPanel.Children.Insert(gamesPanel.Children.IndexOf(arcadeTiles),controls);
+  gameOrderHint=Text("Перетащи плитку на другую - они поменяются местами. Alt + стрелки - обмен с клавиатуры.",11,"Muted");gameOrderHint.Visibility=Visibility.Collapsed;gamesPanel.Children.Insert(gamesPanel.Children.IndexOf(arcadeTiles),gameOrderHint);
   Deactivated+=(s,e)=>CancelGamePointer();
   ApplyGameOrder();
  }
  void SetGameReorder(bool editing){
-  CancelGamePointer();gameReorderEditing=editing;gameOrderToggle.Content=editing?"✓ Готово":"↔ Порядок мини-игр";
+  CancelGamePointer();gameReorderEditing=editing;gameOrderToggle.Content=editing?"Готово":"Изменить порядок";
   gameOrderReset.Visibility=gameOrderHint.Visibility=editing?Visibility.Visible:Visibility.Collapsed;
   foreach(var tile in gameButtons){CompanionWindowDrag.SetReserved(tile,editing);tile.Cursor=editing?Cursors.SizeAll:Cursors.Hand;tile.ToolTip=editing?"Перетащи плитку или используй Alt + стрелки":null;}
  }
@@ -82,7 +82,7 @@ public partial class Companion {
    if(!gameReorderEditing||(Keyboard.Modifiers&ModifierKeys.Alt)==0)return;Key pressed=e.Key==Key.System?e.SystemKey:e.Key;int distance=pressed==Key.Left?-1:pressed==Key.Right?1:pressed==Key.Up?-arcadeTiles.Columns:pressed==Key.Down?arcadeTiles.Columns:0;
    if(distance!=0){MoveGameBy(key,distance);tile.Focus();e.Handled=true;}
   };
-  var menu=new ContextMenu();
+  var menu=CreateMiniMenu();
   foreach(var item in new[]{new{Title="В начало",Distance=-5},new{Title="На место назад",Distance=-1},new{Title="На место вперёд",Distance=1},new{Title="В конец",Distance=5}}){int distance=item.Distance;var option=new MenuItem{Header=item.Title};option.Click+=(s,e)=>MoveGameBy(key,distance);menu.Items.Add(option);}
   tile.ContextMenu=menu;
  }

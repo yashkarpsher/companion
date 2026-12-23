@@ -13,7 +13,7 @@ using System.Windows.Threading;
 // сводка финансов за неделю и месяц, понятная длительность таймеров,
 // локальное время в сохранённых записях и уборка временных файлов.
 public partial class Companion {
- Button undoButton;Action undoAction;DispatcherTimer undoTimer;TextBox noteSearch;TextBlock ledgerSummary;
+ Button undoButton;Action undoAction;DispatcherTimer undoTimer;
 
  // JavaScriptSerializer читает даты как UTC. Без перевода в местное время
  // заметки и операции после перезапуска показывались со сдвигом на часовой пояс,
@@ -37,14 +37,13 @@ public partial class Companion {
 
  // ---- Отмена удаления ----
  void InstallUndo(){
-  var row=feedback==null?null:feedback.Parent as StackPanel;
-  undoButton=Btn("↶ Вернуть",RunUndo,true);undoButton.Visibility=Visibility.Collapsed;undoButton.MinHeight=26;undoButton.FontSize=11;undoButton.Padding=new Thickness(10,3,10,3);undoButton.Margin=new Thickness(10,0,0,0);undoButton.VerticalAlignment=VerticalAlignment.Center;undoButton.ToolTip="Отменить последнее удаление (Ctrl+Z)";
-  if(row!=null)row.Children.Insert(Math.Min(1,row.Children.Count),undoButton);
+  undoButton=Btn("Вернуть",RunUndo,true);undoButton.Visibility=Visibility.Collapsed;undoButton.MinHeight=26;undoButton.FontSize=11;undoButton.Padding=new Thickness(10,3,10,3);undoButton.Margin=new Thickness(10,0,0,0);undoButton.VerticalAlignment=VerticalAlignment.Center;undoButton.ToolTip="Отменить последнее удаление (Ctrl+Z)";
+  DockPanel.SetDock(undoButton,Dock.Right);toastRow.Children.Insert(0,undoButton);
   undoTimer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(15)};undoTimer.Tick+=(s,e)=>ClearUndo();
   PreviewKeyDown+=UndoKey;
  }
  void UndoKey(object sender,KeyEventArgs e){if(e.Key==Key.Z&&(Keyboard.Modifiers&ModifierKeys.Control)!=0&&undoAction!=null&&!(Keyboard.FocusedElement is TextBox)){e.Handled=true;RunUndo();}}
- void OfferUndo(string message,Action restore){undoAction=restore;Say(message+" Ctrl+Z или «Вернуть» - отменить.");if(undoButton!=null)undoButton.Visibility=Visibility.Visible;if(undoTimer!=null){undoTimer.Stop();undoTimer.Start();}}
+ void OfferUndo(string message,Action restore){undoAction=restore;Say(message);if(undoButton!=null)undoButton.Visibility=Visibility.Visible;if(undoTimer!=null){undoTimer.Stop();undoTimer.Start();}}
  void ClearUndo(){undoAction=null;if(undoTimer!=null)undoTimer.Stop();if(undoButton!=null)undoButton.Visibility=Visibility.Collapsed;}
  void RunUndo(){var restore=undoAction;ClearUndo();if(restore==null)return;Safe(restore);}
  static void Reinsert<T>(List<T> list,T item,int index){if(list.Contains(item))return;list.Insert(Math.Max(0,Math.Min(index,list.Count)),item);}
@@ -60,26 +59,7 @@ public partial class Companion {
  void DeleteEntry(Entry entry){int at=data.Entries.IndexOf(entry);if(at<0)return;data.Entries.RemoveAt(at);if(!TrySave()){Reinsert(data.Entries,entry,at);return;}RenderLedger();OfferUndo("Операция «"+ShortTitle(entry.Title)+"» удалена.",()=>{Reinsert(data.Entries,entry,at);Save();RenderLedger();Say("Операция возвращена.");});}
  void DeleteGoal(SavingsGoal goal){int at=data.Goals.IndexOf(goal);if(at<0)return;data.Goals.RemoveAt(at);if(editingSavingsId==goal.Id)ClearSavingsEditor();if(!TrySave()){Reinsert(data.Goals,goal,at);RenderSavingsGoals();return;}RenderSavingsGoals();OfferUndo("Цель «"+ShortTitle(goal.Title)+"» удалена.",()=>{Reinsert(data.Goals,goal,at);Save();RenderSavingsGoals();Say("Цель возвращена.");});}
 
- // ---- Поиск по заметкам ----
- void AddNoteSearch(StackPanel page){
-  noteSearch=Input("Поиск по заметкам");noteSearch.Margin=new Thickness(0,14,0,8);noteSearch.ToolTip="Ищет в заголовке и тексте. Esc - очистить";
-  noteSearch.TextChanged+=(s,e)=>RenderNotes();noteSearch.KeyDown+=(s,e)=>{if(e.Key==Key.Escape&&noteSearch.Text.Length>0){noteSearch.Text="";e.Handled=true;}};
-  page.Children.Add(noteSearch);
- }
- IEnumerable<Memo> VisibleNotes(){
-  var all=data.Notes.OrderByDescending(n=>n.Updated);string query=noteSearch==null?"":noteSearch.Text.Trim();if(query.Length==0)return all;
-  return all.Where(n=>(n.Title??"").IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0||(n.Body??"").IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0);
- }
 
- // ---- Сводка по деньгам ----
- void RenderLedgerSummary(){
-  if(ledger==null)return;if(ledgerSummary==null){ledgerSummary=Text("",12,"Muted");ledgerSummary.Margin=new Thickness(0,4,0,10);}
-  if(ledgerSummary.Parent==null)ledger.Children.Insert(0,ledgerSummary);
-  if(data.Entries.Count==0){ledgerSummary.Visibility=Visibility.Collapsed;return;}ledgerSummary.Visibility=Visibility.Visible;
-  DateTime today=DateTime.Today;var week=data.Entries.Where(t=>t.Date>=today.AddDays(-6));var month=data.Entries.Where(t=>t.Date>=new DateTime(today.Year,today.Month,1));
-  ledgerSummary.Text="За 7 дней: "+Period(week)+"\nС начала месяца: "+Period(month)+"\nВсего операций: "+data.Entries.Count+(data.Entries.Count>100?" (в списке последние 100)":"");
- }
- string Period(IEnumerable<Entry> items){double income=0,spent=0;foreach(var t in items){if(t.Income)income+=t.Amount;else spent+=t.Amount;}return "доход "+Cash(income)+" · расход "+Cash(spent)+" · итог "+(income-spent<0?"− ":"")+Cash(Math.Abs(income-spent));}
 
  // ---- Отложить сработавший таймер ----
  void SnoozeTimers(List<Countdown> list,int minutes){
