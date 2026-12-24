@@ -44,7 +44,17 @@ public partial class CompanionBrowserWindow : Window {
  public string HomeProvider {get;set;}
  public event Action RequestGameMode;public event Action<double> VolumeChanged;
  public double Volume {get{return volumeSlider.Value;}set{volumeSlider.Value=CompanionBrowserAudio.Normalize(value);}}
- public bool InputLocked {get{return inputGate.Locked;}set{if(value){EndBrowserDrag();if(controlsWindow!=null)controlsWindow.Hide();if(menuButton.ContextMenu!=null)menuButton.ContextMenu.IsOpen=false;if(compactMenuButton!=null&&compactMenuButton.ContextMenu!=null)compactMenuButton.ContextMenu.IsOpen=false;CloseLibrary();}if(value){if(addressPopup!=null)addressPopup.IsOpen=false;}inputGate.Locked=value;if(value){LockEngine();ReleasePageHover();if(IsVisible)ShowNotice("Мышь в игре."+(gameHotkey.Length>0?" Вернуть её сюда: "+gameHotkey:""));}else{engineGate.Unlock();HideNotice();}}}
+ public bool InputLocked {get{return inputGate.Locked;}set{if(value){EndBrowserDrag();if(controlsWindow!=null)controlsWindow.Hide();if(menuButton.ContextMenu!=null)menuButton.ContextMenu.IsOpen=false;if(compactMenuButton!=null&&compactMenuButton.ContextMenu!=null)compactMenuButton.ContextMenu.IsOpen=false;CloseLibrary();}if(value){if(addressPopup!=null)addressPopup.IsOpen=false;}inputGate.Locked=value;if(value){LockEngine();ReleasePageHover();if(IsVisible)ShowNotice("Мышь в игре."+(gameHotkey.Length>0?" Вернуть её сюда: "+gameHotkey:""));}else{engineGate.Unlock();HideNotice();WakeCursor();}}}
+ // Плеер прячет курсор, пока мышь стоит, а движок не всегда сообщает, что его пора вернуть,
+ // и над страницей курсора не видно совсем. Поэтому после любого движения показываем его сами.
+ DateTime cursorMoved;Point cursorAt;bool cursorForced;
+ void PageCursor(object sender,QueryCursorEventArgs e){
+  if(e.Cursor==null||e.Cursor.ToString()!="None"){cursorForced=false;return;}
+  var at=e.GetPosition(this);if(at!=cursorAt){cursorAt=at;cursorMoved=DateTime.UtcNow;}
+  cursorForced=(DateTime.UtcNow-cursorMoved).TotalSeconds<2.5;if(cursorForced){e.Cursor=Cursors.Arrow;e.Handled=true;}
+ }
+ void RestCursor(){if(cursorForced&&(DateTime.UtcNow-cursorMoved).TotalSeconds>=2.5){cursorForced=false;Mouse.UpdateCursor();}}
+ void WakeCursor(){cursorMoved=DateTime.UtcNow;Dispatcher.BeginInvoke((Action)Mouse.UpdateCursor,DispatcherPriority.Input);}
  readonly CompanionEngineGate engineGate=new CompanionEngineGate();
  void LockEngine(){try{var page=pages.FirstOrDefault(x=>x.Ready&&!x.Closed);if(page!=null)engineGate.Lock(page.View.CoreWebView2.BrowserProcessId);}catch(InvalidOperationException){}catch(COMException){}}
  // Иначе страница продолжает считать, что курсор стоит на ссылке или на плеере.
@@ -61,9 +71,10 @@ public partial class CompanionBrowserWindow : Window {
  static string Search(string query,string provider){return(provider=="yandex"?"https://ya.ru/search/?text=":"https://www.google.com/search?q=")+Uri.EscapeDataString(query);}
  public CompanionBrowserWindow(ResourceDictionary theme,string folder,string provider,double initialVolume=100,CompanionAdblock blocker=null){adblock=blocker;
   Resources=theme;userFolder=folder;HomeProvider=provider;library=new CompanionBrowserLibrary(folder);Title="Companion · Браузер";inputGate=new CompanionInputGate(this);
-  Width=Math.Min(1100,SystemParameters.WorkArea.Width-32);Height=Math.Min(760,SystemParameters.WorkArea.Height-32);MinWidth=380;MinHeight=300;Topmost=true;WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;AllowsTransparency=true;ResizeMode=ResizeMode.CanResizeWithGrip;
+  Width=Math.Min(1100,SystemParameters.WorkArea.Width-32);Height=Math.Min(760,SystemParameters.WorkArea.Height-32);MinWidth=380;MinHeight=300;Topmost=true;WindowStartupLocation=WindowStartupLocation.CenterScreen;WindowStyle=WindowStyle.None;AllowsTransparency=true;ResizeMode=ResizeMode.CanResize;
   WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),CornerRadius=new CornerRadius(10),GlassFrameThickness=new Thickness(0)});
-  CompanionResize.Attach(this);Background=Brushes.Transparent;FontFamily=new FontFamily("Segoe UI");InstallChromeStyle();
+  // Уголок живёт только в нижней строке. Без панелей внизу сам сайт с кнопками плеера, там тянется лишь рамка.
+  CompanionResize.Attach(this,()=>viewMode?0:layout.RowDefinitions[3].ActualHeight);Background=Brushes.Transparent;FontFamily=new FontFamily("Segoe UI");InstallChromeStyle();
   windowFrame=new Border{CornerRadius=new CornerRadius(10),BorderThickness=new Thickness(1)};windowFrame.SetResourceReference(Border.BackgroundProperty,"DockBg");windowFrame.SetResourceReference(Border.BorderBrushProperty,"Line");windowFrame.Child=layout;Content=windowFrame;
   for(int i=0;i<4;i++)layout.RowDefinitions.Add(new RowDefinition{Height=i==2?new GridLength(1,GridUnitType.Star):GridLength.Auto});
   // Верхняя строка: вкладки и кнопки окна.
@@ -85,9 +96,9 @@ public partial class CompanionBrowserWindow : Window {
   address=new TextBox{FontSize=13,Padding=new Thickness(8,6,3,6),Background=Brushes.Transparent,BorderThickness=new Thickness(0),VerticalContentAlignment=VerticalAlignment.Center,MaxLength=8192,Tag="Адрес сайта или поиск"};address.SetResourceReference(Control.ForegroundProperty,"Text");System.Windows.Automation.AutomationProperties.SetName(address,"Адрес или поисковый запрос");address.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){Go(address.Text);e.Handled=true;}};addressDock.Children.Add(address);addressFrame.Child=addressDock;Grid.SetColumn(addressFrame,1);navigation.Children.Add(addressFrame);
   bar=new Border{Child=navigation,Margin=new Thickness(8,2,8,8)};bar.Tag=addressFrame;Grid.SetRow(bar,1);layout.Children.Add(bar);
   pageFrame=new Border{BorderThickness=new Thickness(0,1,0,1),Child=pageHost};pageFrame.SetResourceReference(Border.BackgroundProperty,"Bg");pageFrame.SetResourceReference(Border.BorderBrushProperty,"Line");pageHost.SizeChanged+=(s,e)=>{pageHost.Clip=new RectangleGeometry(new Rect(0,0,Math.Max(0,pageHost.ActualWidth),Math.Max(0,pageHost.ActualHeight)));if(libraryPanel!=null)libraryPanel.MaxWidth=Math.Max(1,pageHost.ActualWidth-16);};Grid.SetRow(pageFrame,2);layout.Children.Add(pageFrame);
-  var footer=new DockPanel{Margin=new Thickness(14,5,32,6),Background=Brushes.Transparent};footerHint=Text("",11,"Muted");DockPanel.SetDock(footerHint,Dock.Right);footer.Children.Add(footerHint);status=Text("Запускаем браузер…",11,"Muted");status.TextTrimming=TextTrimming.CharacterEllipsis;footer.Children.Add(status);footer.MouseLeftButtonDown+=DragHeader;Grid.SetRow(footer,3);layout.Children.Add(footer);
+  var footer=new DockPanel{Margin=new Thickness(14,5,14,6),Background=Brushes.Transparent};footerHint=Text("",11,"Muted");DockPanel.SetDock(footerHint,Dock.Right);footer.Children.Add(footerHint);status=Text("Запускаем браузер…",11,"Muted");status.TextTrimming=TextTrimming.CharacterEllipsis;footer.Children.Add(status);footer.MouseLeftButtonDown+=DragHeader;Grid.SetRow(footer,3);layout.Children.Add(footer);
   UpdateHotkeyHint();AddPage(null);UpdateVolume();UpdateLayoutSize();SizeChanged+=(s,e)=>{UpdateLayoutSize();SyncFloatingControls();};LocationChanged+=(s,e)=>SyncFloatingControls();
-  volumeSlider.ValueChanged+=(s,e)=>{if(e.NewValue>0)muted=false;UpdateVolume();volumeSave.Stop();volumeSave.Start();};audioRefresh.Tick+=(s,e)=>ApplyVolume();volumeSave.Tick+=(s,e)=>SaveVolume();hoverRefresh.Tick+=(s,e)=>UpdateHoverControls();
+  volumeSlider.ValueChanged+=(s,e)=>{if(e.NewValue>0)muted=false;UpdateVolume();volumeSave.Stop();volumeSave.Start();};audioRefresh.Tick+=(s,e)=>ApplyVolume();volumeSave.Tick+=(s,e)=>SaveVolume();hoverRefresh.Tick+=(s,e)=>{UpdateHoverControls();RestCursor();};pageHost.AddHandler(Mouse.QueryCursorEvent,new QueryCursorEventHandler(PageCursor),true);
   Loaded+=(s,e)=>{foreach(var page in pages.ToArray())Initialize(page);hoverRefresh.Start();if(library.Warning!=null)status.Text=library.Warning;};
   Closed+=(s,e)=>{disposed=true;EndBrowserDrag();if(addressPopup!=null)addressPopup.IsOpen=false;audioRefresh.Stop();hoverRefresh.Stop();if(controlsWindow!=null)controlsWindow.Close();SaveVolume();foreach(var page in pages){page.Closed=true;page.View.Dispose();}pages.Clear();};Deactivated+=(s,e)=>ApplyBackgroundPlayback();PreviewKeyDown+=HandleKeys;PreviewMouseMove+=(s,e)=>{if(viewMode)UpdateHoverControls();};MouseEnter+=(s,e)=>{if(viewMode)UpdateHoverControls();};
  }

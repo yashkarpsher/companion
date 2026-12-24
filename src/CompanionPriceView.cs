@@ -38,7 +38,7 @@ public partial class Companion {
  }
  void ShowPriceWindow(Rect? pixelArea,string initial){
   if(priceWindow==null){
-   var window=new Window{Title="Companion · Цена на маркетплейсе",Width=380,Height=620,MinWidth=300,MinHeight=280,WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,Topmost=true,ShowInTaskbar=false,ResizeMode=ResizeMode.CanResizeWithGrip,Resources=Resources,FontFamily=FontFamily,FontSize=13};
+   var window=new Window{Title="Companion · Цена на маркетплейсе",Width=380,Height=620,MinWidth=300,MinHeight=280,WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,Topmost=true,ShowInTaskbar=false,ResizeMode=ResizeMode.CanResize,Resources=Resources,FontFamily=FontFamily,FontSize=13};
    var layout=new Grid{Margin=new Thickness(14,10,10,12)};for(int i=0;i<4;i++)layout.RowDefinitions.Add(new RowDefinition{Height=i==2?new GridLength(1,GridUnitType.Star):GridLength.Auto});
    var header=new DockPanel{Margin=new Thickness(0,0,0,8)};var close=IconBtn("close",()=>{if(priceWindow!=null)priceWindow.Close();},"Закрыть (Esc)");DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);header.Children.Add(Bold("Цена",14));layout.Children.Add(header);
    var parts=BuildPriceParts(false);parts.Search.Margin=new Thickness(0,0,4,0);Grid.SetRow(parts.Search,1);layout.Children.Add(parts.Search);
