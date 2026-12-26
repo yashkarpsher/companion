@@ -86,6 +86,7 @@ $buildArguments += (Join-Path $PSScriptRoot 'CompanionNotes.cs')
 $buildArguments += (Join-Path $PSScriptRoot 'CompanionSettings.cs')
 $buildArguments += (Join-Path $PSScriptRoot 'CompanionPriceView.cs')
 $buildArguments += (Join-Path $PSScriptRoot 'CompanionPriceCheck.cs')
+$buildArguments += (Join-Path $PSScriptRoot 'CompanionMarket.cs')
 $buildArguments += (Join-Path $PSScriptRoot 'CompanionPriceHistory.cs')
 # Распознавание текста (Windows.Media.Ocr) из Windows 10/11
 $winMetadata = Join-Path $env:WINDIR 'System32\WinMetadata'

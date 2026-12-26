@@ -26,57 +26,81 @@ using Forms = System.Windows.Forms;
 
 public class FletcherPriceServer {public string serverId{get;set;}public string serverName{get;set;}public double totalCount{get;set;}public double soldCount{get;set;}public double averagePrice{get;set;}public double minPrice{get;set;}public double maxPrice{get;set;}}
 public class FletcherPriceRow {public string key{get;set;}public string category{get;set;}public string name{get;set;}public string image{get;set;}public FletcherPriceRef @ref{get;set;}public string gender{get;set;}public string clothesType{get;set;}public double totalCount{get;set;}public double soldCount{get;set;}public double averagePrice{get;set;}public double minPrice{get;set;}public double maxPrice{get;set;}public List<FletcherPriceServer> servers{get;set;}}
-public class FletcherPriceResponse {public string status{get;set;}public string updatedAt{get;set;}public int total{get;set;}public List<FletcherPriceRow> rows{get;set;}}
+public class FletcherPriceResponse {public string status{get;set;}public string updatedAt{get;set;}public int total{get;set;}public bool hasMore{get;set;}public List<FletcherPriceRow> rows{get;set;}}
 public sealed class FletcherLookup {public List<FletcherPriceRow> Matches=new List<FletcherPriceRow>();public string UpdatedAt;public bool Exact;}
 
 public static class FletcherPrices {
  public const string SiteUrl="https://fletcher-wiki.com/majestic/marketplace-prices";
  // Путь запроса, который делает строка поиска на странице цен.
- public const string ApiPath="/api/marketplace/prices?categories=all&clothesTypes=all&server=all&source=&sort=soldCount&dir=desc&page=1&project=majestic";
+ const string ApiPath="/api/marketplace/prices?categories=all&clothesTypes=all&server=all&source=&sort=soldCount&dir=desc&page=1&project=majestic";
  static readonly Dictionary<string,KeyValuePair<DateTime,FletcherPriceResponse>> cache=new Dictionary<string,KeyValuePair<DateTime,FletcherPriceResponse>>();
+ const string Changed="Сайт Fletcher Wiki изменил формат данных. Нужно обновление Companion.";
+ static T Read<T>(string text){
+  if(text==null||text.Length>8000000)throw new InvalidDataException("Сайт прислал неожиданный ответ.");
+  try{return new JavaScriptSerializer{MaxJsonLength=8000000}.Deserialize<T>(text);}catch(Exception){throw new InvalidDataException(Changed);}
+ }
+ static FletcherPriceResponse ReadRows(string text){
+  var result=Read<FletcherPriceResponse>(text);if(result==null||result.rows==null||result.status!="ok")throw new InvalidDataException("Сайт Fletcher Wiki не отдал таблицу цен. Попробуй позже.");
+  result.rows=result.rows.Where(r=>r!=null&&!String.IsNullOrWhiteSpace(r.name)).ToList();foreach(var row in result.rows){if(row.servers==null)row.servers=new List<FletcherPriceServer>();if(row.key==null)row.key=row.name+"|"+row.gender;}return result;
+ }
 
  // Один запрос к таблице цен. Ответы хранятся 10 минут, чтобы не нагружать сайт.
  // Сам запрос выполняет страница сайта во встроенном браузере (fetchJson): напрямую
  // сайт отвечает программам «401» - у него защита от ботов, обходить её нельзя.
- public static async Task<FletcherPriceResponse> Search(string query,int limit,Func<string,Task<string>> fetchJson){
-  string key=limit+"|"+query;KeyValuePair<DateTime,FletcherPriceResponse> hit;
-  if(cache.TryGetValue(key,out hit)&&hit.Key>DateTime.UtcNow)return hit.Value;
-  string text=await fetchJson(ApiPath+"&limit="+limit+"&search="+Uri.EscapeDataString(query));
-  if(text==null||text.Length>4000000)throw new InvalidDataException("Сайт прислал неожиданный ответ.");
-  FletcherPriceResponse result;
-  try{result=new JavaScriptSerializer{MaxJsonLength=4000000}.Deserialize<FletcherPriceResponse>(text);}catch(Exception){throw new InvalidDataException("Сайт Fletcher Wiki изменил формат данных. Открой таблицу цен на сайте.");}
-  if(result==null||result.rows==null||result.status!="ok")throw new InvalidDataException("Сайт Fletcher Wiki не отдал таблицу цен. Попробуй позже.");
-  result.rows=result.rows.Where(r=>r!=null&&!String.IsNullOrWhiteSpace(r.name)).ToList();foreach(var row in result.rows)if(row.servers==null)row.servers=new List<FletcherPriceServer>();
-  if(cache.Count>200)cache.Clear();cache[key]=new KeyValuePair<DateTime,FletcherPriceResponse>(DateTime.UtcNow.AddMinutes(10),result);
-  return result;
+ public static async Task<FletcherPriceResponse> Get(string path,Func<string,Task<string>> fetchJson){
+  KeyValuePair<DateTime,FletcherPriceResponse> hit;if(cache.TryGetValue(path,out hit)&&hit.Key>DateTime.UtcNow)return hit.Value;
+  var result=ReadRows(await fetchJson(path));if(cache.Count>200)cache.Clear();cache[path]=new KeyValuePair<DateTime,FletcherPriceResponse>(DateTime.UtcNow.AddMinutes(10),result);return result;
  }
+ public static Task<FletcherPriceResponse> Search(string query,int limit,Func<string,Task<string>> fetchJson){return Get(ApiPath+"&limit="+limit+"&search="+Uri.EscapeDataString(query),fetchJson);}
+ // Предметы по их ключам - так сайт показывает избранное.
+ public static async Task<List<FletcherPriceRow>> ByKeys(List<string> keys,Func<string,string,Task<string>> post){
+  return ReadRows(await post("/api/marketplace/prices",new JavaScriptSerializer().Serialize(new Dictionary<string,object>{{"keys",keys.Take(500).ToList()},{"server","all"},{"project","majestic"}}))).rows;
+ }
+ public static async Task<FletcherStats> Stats(string path,Func<string,Task<string>> fetchJson){var result=Read<FletcherStats>(await fetchJson(path));if(result==null||result.status!="ok")throw new InvalidDataException("Сайт Fletcher Wiki не отдал статистику. Попробуй позже.");return result;}
 
- // Поиск на сайте ищет сплошной кусок названия. Если распознавание ошиблось
- // хотя бы в одной букве, ищем по отдельным словам и выбираем похожие названия.
- public static async Task<FletcherLookup> Find(string text,Func<string,Task<string>> fetchJson){
-  var lookup=new FletcherLookup();string query=CleanQuery(text);if(query.Length<2)return lookup;
-  var found=new Dictionary<string,FletcherPriceRow>();
-  Action<FletcherPriceResponse> add=r=>{if(lookup.UpdatedAt==null)lookup.UpdatedAt=r.updatedAt;foreach(var row in r.rows){string id=row.key??row.name+"|"+row.gender;if(!found.ContainsKey(id))found[id]=row;}};
-  add(await Search(query,20,fetchJson));
-  if(found.Count==0){
-   var words=Normalize(query).Split(' ').Where(w=>w.Length>=4).Distinct().OrderByDescending(w=>w.Length).Take(3).ToList();
-   foreach(var word in words)add(await Search(word,40,fetchJson));
-   if(found.Count==0)foreach(var word in words.Where(w=>w.Length>=6))add(await Search(word.Substring(0,5),40,fetchJson));
+ // Поиск на сайте ищет сплошной кусок названия вместе со скобками. Если такого куска нет
+ // (ошибка в букве, другая буква в скобках), убираем уточнение в скобках, потом ищем куски
+ // названия покороче и отдельные слова, а из найденного выбираем самые похожие названия.
+ public static async Task<FletcherLookup> Find(string text,string gender,Func<string,Task<string>> fetchJson){
+  var lookup=new FletcherLookup();string query=CleanQuery(text);if(query.Length<2)return lookup;string target=Normalize(query);
+  var found=new Dictionary<string,FletcherPriceRow>();var asked=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+  Func<double> best=()=>found.Count==0?0:found.Values.Max(r=>Likeness(target,r.name));
+  Func<string,Task> ask=async part=>{part=part.Trim();if(part.Length<2||!asked.Add(part))return;var r=await Search(part,100,fetchJson);if(lookup.UpdatedAt==null)lookup.UpdatedAt=r.updatedAt;foreach(var row in r.rows)found[row.key]=row;};
+  await ask(query);
+  // Без скобок спрашиваем всегда: на сайте у мужской и женской версии уточнение бывает набрано разными буквами.
+  await ask(WithoutNote(query));
+  if(best()<.8){
+   var words=Regex.Split(Regex.Replace(query,@"[^\p{L}\p{Nd}\s\-\.']"," ").Trim(),@"\s+").Where(w=>w.Length>0).ToArray();
+   for(int size=words.Length-1;size>=2&&best()<.8&&asked.Count<9;size--)for(int start=0;start+size<=words.Length&&asked.Count<9;start++)await ask(String.Join(" ",words.Skip(start).Take(size)));
+   if(best()<.8){var longest=words.Where(w=>w.Length>=4).Distinct().OrderByDescending(w=>w.Length).Take(3).ToList();foreach(var word in longest)await ask(word);if(found.Count==0)foreach(var word in longest.Where(w=>w.Length>=6))await ask(word.Substring(0,5));}
   }
-  string target=Normalize(query);
-  lookup.Matches=found.Values.Select(r=>new KeyValuePair<double,FletcherPriceRow>(Score(target,Normalize(r.name)),r)).Where(p=>p.Key>=.34).OrderByDescending(p=>p.Key).ThenByDescending(p=>p.Value.soldCount).Take(8).Select(p=>p.Value).ToList();
+  lookup.Matches=found.Values.Select(r=>new KeyValuePair<double,FletcherPriceRow>(Likeness(target,r.name),r)).Where(p=>p.Key>=.34).OrderByDescending(p=>p.Key).ThenBy(p=>String.IsNullOrEmpty(gender)||p.Value.gender==gender?0:1).ThenByDescending(p=>p.Value.soldCount).Take(12).Select(p=>p.Value).ToList();
   lookup.Exact=lookup.Matches.Count>0&&Normalize(lookup.Matches[0].name)==target;
   return lookup;
  }
-
  static readonly string latin="aceopxykmthb",cyrillic="асеорхукмтнв";
- // Текст с экрана: строки в одну, без мусора; латинские буквы-двойники внутри русских слов - в кириллицу.
- public static string CleanQuery(string text){
-  text=Regex.Replace(text??""," *[\r\n]+ *"," ");text=Regex.Replace(text,@"[^\p{L}\p{Nd}\s\-\.']"," ");
-  var words=Regex.Split(text.Trim(),@"\s+").Where(w=>w.Length>0).Select(w=>{if(!Regex.IsMatch(w,@"\p{IsCyrillic}"))return w;var chars=w.ToCharArray();for(int i=0;i<chars.Length;i++){int at=latin.IndexOf(Char.ToLowerInvariant(chars[i]));if(at>=0)chars[i]=Char.IsUpper(chars[i])?Char.ToUpperInvariant(cyrillic[at]):cyrillic[at];}return new string(chars);});
-  string result=String.Join(" ",words).Trim(' ','-','.','\'');return result.Length>120?result.Substring(0,120):result;
+ // Буквы-двойники: в слове, где смешаны два алфавита, оставляем тот, чьих собственных букв больше.
+ static string OneAlphabet(string word){
+  if(!Regex.IsMatch(word,@"\p{IsCyrillic}")||!Regex.IsMatch(word,"[a-zA-Z]"))return word;
+  int own=word.ToLowerInvariant().Count(c=>c>='a'&&c<='z'&&latin.IndexOf(c)<0),other=word.ToLowerInvariant().Count(c=>c>='а'&&c<='я'&&cyrillic.IndexOf(c)<0);string from=own>other?cyrillic:latin,to=own>other?latin:cyrillic;
+  return new string(word.Select(c=>{int at=from.IndexOf(Char.ToLowerInvariant(c));return at<0?c:Char.IsUpper(c)?Char.ToUpperInvariant(to[at]):to[at];}).ToArray());
  }
- public static string Normalize(string text){return Regex.Replace(Regex.Replace((text??"").ToLowerInvariant().Replace('ё','е'),@"[^\p{L}\p{Nd}]+"," "),@"\s+"," ").Trim();}
+ static string Letters(string text){
+  text=Regex.Replace(text,@"[\p{L}]+",m=>OneAlphabet(m.Value));
+  // На сайте это слово написано латиницей.
+  return Regex.Replace(text,@"люминофор\p{L}*","Luminoforo",RegexOptions.IgnoreCase);
+ }
+ // Текст с экрана: строки в одну, без мусора. Скобки оставляем: они часть названия,
+ // «(Luminoforo)» или «(На спину)» - это другой предмет с другой ценой.
+ public static string CleanQuery(string text){
+  text=Regex.Replace(text??"","[\\[{]","(");text=Regex.Replace(text,"[\\]}]",")");text=Regex.Replace(text,@"[^\p{L}\p{Nd}\s\-\.'()№#&+/,!%:""«»]"," ");
+  text=Regex.Replace(text,@"\s+"," ");text=Regex.Replace(text,@"\(\s+","(");text=Regex.Replace(text,@"\s+\)",")");text=Regex.Replace(text,@"(?<=[\p{L}\p{Nd}])\("," (");
+  string result=Letters(text).Trim(' ','-','.','\'',',',':');return result.Length>120?result.Substring(0,120):result;
+ }
+ public static string Normalize(string text){return Regex.Replace(Regex.Replace(Letters((text??"").ToLowerInvariant()).ToLowerInvariant().Replace('ё','е'),@"[^\p{L}\p{Nd}]+"," "),@"\s+"," ").Trim();}
+ public static string WithoutNote(string name){string rest=Regex.Replace(name??"",@"\s*\([^)]*\)?\s*"," ").Trim();return rest.Length<3?(name??"").Trim():rest;}
+ // Уточнение в скобках человек мог не написать, поэтому сравниваем и с названием без него.
+ public static double Likeness(string target,string name){return Math.Max(Score(target,Normalize(name)),.96*Score(target,Normalize(WithoutNote(name))));}
  public static double Score(string query,string name){
   if(query.Length==0||name.Length==0)return 0;if(query==name)return 1;
   double whole=1-(double)Distance(query,name)/Math.Max(query.Length,name.Length);
@@ -156,7 +180,7 @@ public partial class Companion {
  void RunPriceSelfTest(){
   foreach(var arg in Environment.GetCommandLineArgs()){
    if(arg=="--price-snip"){StartPriceCheck();return;}
-   if(arg.StartsWith("--price-page=")){string text=arg.Substring(13);ShowWorkspacePrices();pricePageParts.Query.Text=text;RunPriceSearch(text);return;}
+   if(arg.StartsWith("--price-page=")){SearchMarket(arg.Substring(13));return;}
    if(arg.StartsWith("--price-text=")){string text=arg.Substring(13);ShowPriceWindow(null,text);RunPriceSearch(text);return;}
    if(arg.StartsWith("--price-image=")){Drawing.Bitmap image;try{using(var file=new Drawing.Bitmap(arg.Substring(14)))image=new Drawing.Bitmap(file);}catch(Exception error){Say("Тест цены: "+error.Message);return;}var area=Forms.Screen.PrimaryScreen.WorkingArea;RecognizeAndSearch(image,new Rect(area.Left+area.Width/2-image.Width/2,area.Top+120,image.Width,image.Height));return;}
   }
@@ -191,13 +215,13 @@ public partial class Companion {
   if(priceBody==null)return;query=FletcherPrices.CleanQuery(query);if(query.Length<2){priceStatus.Text="Впиши название предмета.";return;}
   int request=++priceRequest;priceStatus.Text="Ищем «"+query+"» на Fletcher Wiki…";priceBody.Children.Clear();
   FletcherLookup lookup;
-  try{lookup=await FletcherPrices.Find(query,PriceFetch);}
+  try{lookup=await FletcherPrices.Find(query,data.PriceGender,PriceFetch);}
   catch(Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException){if(request==priceRequest)ShowPriceProblem("Нужен Microsoft Edge WebView2 Runtime (его же использует браузер Companion). Установи его с сайта Microsoft.");return;}
   catch(Exception error){if(request==priceRequest)ShowPriceProblem(error.Message);return;}
   if(request!=priceRequest||priceBody==null)return;
   priceMatches=lookup.Matches;if(lookup.UpdatedAt!=null)priceUpdated=lookup.UpdatedAt;
   if(priceMatches.Count==0){ShowPriceProblem("Ничего похожего на «"+query+"» в таблице цен нет. Поправь название в поле выше и нажми Enter.");return;}
-  priceStatus.Text=lookup.Exact?"":"Точного совпадения нет, показан самый похожий.";
+  var first=priceMatches[0];string wanted=data.PriceGender;priceStatus.Text=!lookup.Exact?"Точного совпадения нет, показан самый похожий.":wanted!=null&&!String.IsNullOrEmpty(first.gender)&&first.gender!=wanted?(wanted=="male"?"Мужской":"Женской")+" версии с таким названием в таблице нет.":"";
   ShowPriceRow(priceMatches[0]);
  }
  void ShowPriceProblem(string message){if(priceBody==null)return;priceStatus.Text=message;priceBody.Children.Clear();}
@@ -219,7 +243,7 @@ public partial class Companion {
   priceWindow.Width=width;priceWindow.Height=height;priceWindow.Left=Math.Max(work.Left,Math.Min(x,work.Right-width));priceWindow.Top=Math.Max(work.Top,Math.Min(y,work.Bottom-height));
  }
 
- static string KindText(FletcherPriceRow row){string kind=row.category=="clothes"?"Одежда":row.category=="items"?"Предмет":row.category=="transport"?"Транспорт":row.category=="houses"?"Дом":String.IsNullOrEmpty(row.category)?"Предмет":row.category;if(row.gender=="male")kind+=" · мужская";else if(row.gender=="female")kind+=" · женская";return kind;}
+ static string KindText(FletcherPriceRow row){string kind=row.category=="clothes"?"Одежда":row.category=="items"?"Предмет":row.category=="transport"?"Транспорт":row.category=="houses"?"Дом":row.category=="apartments"?"Квартира":String.IsNullOrEmpty(row.category)?"Предмет":row.category;if(row.gender=="male")kind+=" · мужская";else if(row.gender=="female")kind+=" · женская";string type=FletcherMarketQuery.TypeName(row.clothesType);return type==null?kind:kind+" · "+type.ToLowerInvariant();}
  string Count(double n){return n.ToString("N0",CultureInfo.GetCultureInfo("ru-RU"))+" шт";}
  FletcherPriceServer ChosenServer(FletcherPriceRow row){return String.IsNullOrEmpty(data.PriceServer)?null:row.servers.FirstOrDefault(s=>s.serverId==data.PriceServer);}
 
@@ -240,7 +264,7 @@ public partial class Companion {
    var environment=await CompanionAdblock.OpenEnvironment(folder);
    await priceWeb.EnsureCoreWebView2Async(environment);
    var settings=priceWeb.CoreWebView2.Settings;settings.AreDefaultScriptDialogsEnabled=false;settings.IsPasswordAutosaveEnabled=false;settings.IsGeneralAutofillEnabled=false;priceWeb.CoreWebView2.IsMuted=true;
-   priceWeb.CoreWebView2.NewWindowRequested+=(s,e)=>e.Handled=true;
+   priceWeb.CoreWebView2.NewWindowRequested+=(s,e)=>e.Handled=true;priceWeb.CoreWebView2.WebResourceResponseReceived+=(s,e)=>ReadPriceSources(e);
   }
   var core=priceWeb.CoreWebView2;priceWebLoaded=false;
   var loaded=new TaskCompletionSource<bool>();EventHandler<Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs> handler=(s,e)=>loaded.TrySetResult(e.IsSuccess);
@@ -251,42 +275,44 @@ public partial class Companion {
   for(int wait=0;;wait++){
    string title=await core.ExecuteScriptAsync("document.readyState==='complete'?document.title:''");
    if(title!=null&&title.IndexOf("маркетплейс",StringComparison.OrdinalIgnoreCase)>=0)break;
-   if(wait>=50)throw new IOException("Страница цен Fletcher Wiki не открылась. Нажми «Открыть сайт», дождись таблицы и попробуй снова.");
+   if(title!=null&&title.IndexOf("технические работы",StringComparison.OrdinalIgnoreCase)>=0)throw new IOException("На сайте Fletcher Wiki сейчас технические работы. Попробуй через несколько минут.");
+   if(wait>=50)throw new IOException("Страница цен Fletcher Wiki не открылась. Открой fletcher-wiki.com в браузере Companion, дождись загрузки и попробуй снова.");
    await Task.Delay(500);
   }
   priceWebLoaded=true;return core;
  }
  void ClosePriceWeb(){if(priceWebIdle!=null)priceWebIdle.Stop();priceWebLoaded=false;priceWebTask=null;if(priceWeb!=null){try{priceWeb.Dispose();}catch(Exception){}priceWeb=null;}if(priceWebHost!=null){priceWebHost.Close();priceWebHost=null;}}
  // Запрос выполняет сама страница сайта - так же, как её строка поиска.
- async Task<string> PriceFetch(string path){
+ Task<string> PriceFetch(string path){return PriceFetch(path,null);}
+ async Task<string> PriceFetch(string path,string body){
   for(int attempt=0;;attempt++){
    var core=await PriceWebCore();
-   string script="fetch("+json.Serialize(path)+",{credentials:'include',headers:{accept:'application/json'}}).then(r=>r.status===200?r.text():'__HTTP '+r.status)";
+   string script="fetch("+json.Serialize(path)+",{credentials:'include',"+(body==null?"":"method:'POST',body:"+json.Serialize(body)+",")+"headers:{accept:'application/json'"+(body==null?"":",'content-type':'application/json'")+"}}).then(r=>r.status===200?r.text():'__HTTP '+r.status)";
    string raw=await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate",json.Serialize(new Dictionary<string,object>{{"expression",script},{"awaitPromise",true},{"returnByValue",true}}));
    var reply=json.Deserialize<Dictionary<string,object>>(raw);object resultObject;var result=reply!=null&&reply.TryGetValue("result",out resultObject)?resultObject as Dictionary<string,object>:null;object valueObject=null;
    if(reply==null||reply.ContainsKey("exceptionDetails")||result==null||!result.TryGetValue("value",out valueObject)||!(valueObject is string))throw new IOException("Сайт Fletcher Wiki не ответил. Проверь интернет и попробуй ещё раз.");
    string value=(string)valueObject;
-   if(value.StartsWith("__HTTP ")){priceWebLoaded=false;if(attempt==0)continue;throw new IOException("Сайт Fletcher Wiki не пустил запрос (код "+value.Substring(7)+"). Открой сайт кнопкой «Открыть сайт», дождись загрузки и попробуй снова.");}
+   if(value.StartsWith("__HTTP ")){priceWebLoaded=false;if(attempt==0)continue;throw new IOException("Сайт Fletcher Wiki не пустил запрос (код "+value.Substring(7)+"). Открой fletcher-wiki.com в браузере Companion, дождись загрузки и попробуй снова.");}
    return value;
   }
  }
  // Картинки на сайте в WebP, его WPF не читает: страница сайта перерисовывает их в PNG.
  readonly Dictionary<string,BitmapImage> priceImages=new Dictionary<string,BitmapImage>();
- async void LoadPriceImage(Border target,FletcherPriceRow row){
-  Uri uri;if(!Uri.TryCreate(row.image,UriKind.Absolute,out uri)||uri.Scheme!="https"||!(uri.Host=="fletcher-wiki.com"||uri.Host.EndsWith(".fletcher-wiki.com")))return;
-  BitmapImage bitmap;
-  if(!priceImages.TryGetValue(uri.AbsoluteUri,out bitmap)){
-   try{
-    var core=await PriceWebCore();
-    string script="fetch("+json.Serialize(uri.AbsoluteUri)+").then(r=>r.blob()).then(b=>createImageBitmap(b)).then(i=>{const s=Math.min(1,160/Math.max(i.width,i.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*s));c.height=Math.max(1,Math.round(i.height*s));c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/png');})";
-    string raw=await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate",json.Serialize(new Dictionary<string,object>{{"expression",script},{"awaitPromise",true},{"returnByValue",true}}));
-    var reply=json.Deserialize<Dictionary<string,object>>(raw);object r;var result=reply!=null&&reply.TryGetValue("result",out r)?r as Dictionary<string,object>:null;object v=null;
-    if(result==null||!result.TryGetValue("value",out v)||!(v is string)||!((string)v).StartsWith("data:image/png;base64,"))return;
-    var bytes=Convert.FromBase64String(((string)v).Substring(22));bitmap=new BitmapImage();using(var memory=new MemoryStream(bytes)){bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=memory;bitmap.EndInit();}bitmap.Freeze();
-    if(priceImages.Count>100)priceImages.Clear();priceImages[uri.AbsoluteUri]=bitmap;
-   }catch(Exception){return;}
-  }
-  if(priceRow==row&&target!=null)target.Child=new Image{Source=bitmap,Stretch=Stretch.Uniform,Margin=new Thickness(4)};
+ readonly System.Threading.SemaphoreSlim priceImageGate=new System.Threading.SemaphoreSlim(6);
+ async void LoadPriceImage(Border target,FletcherPriceRow row){var bitmap=await PriceImage(row.image,160);if(bitmap!=null&&priceRow==row&&target!=null)target.Child=new Image{Source=bitmap,Stretch=Stretch.Uniform,Margin=new Thickness(4)};}
+ async Task<BitmapImage> PriceImage(string address,int size){
+  Uri uri;if(!Uri.TryCreate(address,UriKind.Absolute,out uri)||uri.Scheme!="https"||!(uri.Host=="fletcher-wiki.com"||uri.Host.EndsWith(".fletcher-wiki.com")))return null;
+  string key=size+"|"+uri.AbsoluteUri;BitmapImage bitmap;if(priceImages.TryGetValue(key,out bitmap))return bitmap;
+  await priceImageGate.WaitAsync();
+  try{
+   var core=await PriceWebCore();
+   string script="fetch("+json.Serialize(uri.AbsoluteUri)+").then(r=>r.blob()).then(b=>createImageBitmap(b)).then(i=>{const s=Math.min(1,"+size+"/Math.max(i.width,i.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*s));c.height=Math.max(1,Math.round(i.height*s));c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/png');})";
+   string raw=await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate",json.Serialize(new Dictionary<string,object>{{"expression",script},{"awaitPromise",true},{"returnByValue",true}}));
+   var reply=json.Deserialize<Dictionary<string,object>>(raw);object r;var result=reply!=null&&reply.TryGetValue("result",out r)?r as Dictionary<string,object>:null;object v=null;
+   if(result==null||!result.TryGetValue("value",out v)||!(v is string)||!((string)v).StartsWith("data:image/png;base64,"))return null;
+   var bytes=Convert.FromBase64String(((string)v).Substring(22));bitmap=new BitmapImage();using(var memory=new MemoryStream(bytes)){bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=memory;bitmap.EndInit();}bitmap.Freeze();
+   if(priceImages.Count>600)priceImages.Clear();priceImages[key]=bitmap;return bitmap;
+  }catch(Exception){return null;}finally{priceImageGate.Release();}
  }
  static int ServerOrder(string id){int n;return id!=null&&id.StartsWith("RU")&&Int32.TryParse(id.Substring(2),out n)?n:1000;}
 }

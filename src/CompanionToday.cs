@@ -24,7 +24,7 @@ public partial class Companion {
  }
 
  // ---- Строка «всё в одном» ----
- void SearchPriceFor(string text){todaySearch.Text="";ShowWorkspacePrices();pricePageParts.Query.Text=text;RunPriceSearch(text);}
+ void SearchPriceFor(string text){todaySearch.Text="";SearchMarket(text);}
  void RenderTodaySearch(){
   string text=todaySearch.Text.Trim();bool active=text.Length>0;todayResults.Visibility=active?Visibility.Visible:Visibility.Collapsed;todayColumns.Visibility=active?Visibility.Collapsed:Visibility.Visible;todayResults.Children.Clear();if(!active)return;
   todayResults.Children.Add(TodayResult("price","Цена «"+text+"»","Enter",()=>SearchPriceFor(text)));

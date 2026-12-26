@@ -41,6 +41,8 @@ public sealed class CompanionGlyph : FrameworkElement {
   {"bell","M6 16 V11 A6 6 0 0 1 18 11 V16 L19.5 18 H4.5 Z M10 20.5 H14"},
   {"exit","M13 4 H5 V20 H13 M10 12 H20 M16.5 8.5 L20 12 L16.5 15.5"},
   {"back","M19 12 H5 M11 6 L5 12 L11 18"},
+  {"star","M12 4 L14.4 9.2 L20 9.9 L15.9 13.7 L17 19.3 L12 16.6 L7 19.3 L8.1 13.7 L4 9.9 L9.6 9.2 Z"},
+  {"starred","M12 4 L14.4 9.2 L20 9.9 L15.9 13.7 L17 19.3 L12 16.6 L7 19.3 L8.1 13.7 L4 9.9 L9.6 9.2 Z"},
   {"chevron","M7 10 L12 15 L17 10"}
  };
  static readonly Dictionary<string,Geometry> ready=new Dictionary<string,Geometry>();
@@ -48,7 +50,7 @@ public sealed class CompanionGlyph : FrameworkElement {
  public CompanionGlyph(string kind,double size){Kind=kind;Width=Height=size;VerticalAlignment=VerticalAlignment.Center;HorizontalAlignment=HorizontalAlignment.Center;IsHitTestVisible=false;SetResourceReference(InkProperty,"Text");}
  protected override void OnRender(DrawingContext d){
   double scale=Math.Min(ActualWidth,ActualHeight)/24;if(scale<=0)return;var pen=new Pen((Brush)GetValue(InkProperty),1.5/scale){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round};
-  d.PushTransform(new ScaleTransform(scale,scale));d.DrawGeometry(Kind=="play"?pen.Brush:null,pen,Shape(Kind));d.Pop();
+  d.PushTransform(new ScaleTransform(scale,scale));d.DrawGeometry(Kind=="play"||Kind=="starred"?pen.Brush:null,pen,Shape(Kind));d.Pop();
  }
 }
 

@@ -96,7 +96,7 @@ public partial class Companion {
  // Esc закрывает раздел и возвращает на главную.
  void ShellKeys(object sender,KeyEventArgs e){
   if(e.Key!=Key.Escape||e.Handled||compact||helpOpen||arcadeOpen||cardGameOpen||EscapeBelongsToField())return;
-  if(designing){e.Handled=true;ShowDesign();}else if(workspaceMode!="overview"){e.Handled=true;ShowWorkspaceOverview();}
+  if(designing){e.Handled=true;ShowDesign();}else if(workspaceMode=="prices"&&MarketDetailOpen){e.Handled=true;CloseMarketRow();}else if(workspaceMode!="overview"){e.Handled=true;ShowWorkspaceOverview();}
  }
 
  // ---- Порядок разделов: перетащить значок, Alt + стрелки или правая кнопка ----
