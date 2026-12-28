@@ -284,15 +284,16 @@ public partial class Companion {
  void ClosePriceWeb(){if(priceWebIdle!=null)priceWebIdle.Stop();priceWebLoaded=false;priceWebTask=null;if(priceWeb!=null){try{priceWeb.Dispose();}catch(Exception){}priceWeb=null;}if(priceWebHost!=null){priceWebHost.Close();priceWebHost=null;}}
  // Запрос выполняет сама страница сайта - так же, как её строка поиска.
  Task<string> PriceFetch(string path){return PriceFetch(path,null);}
- async Task<string> PriceFetch(string path,string body){
+ Task<string> PriceFetch(string path,string body){string script="fetch("+json.Serialize(path)+",{credentials:'include',"+(body==null?"":"method:'POST',body:"+json.Serialize(body)+",")+"headers:{accept:'application/json'"+(body==null?"":",'content-type':'application/json'")+"}}).then(r=>r.status===200?r.text():'__HTTP '+r.status)";return PriceEval(script,true);}
+ // strict: ответ с ошибкой значит, что страницу пора открыть заново.
+ async Task<string> PriceEval(string script,bool strict){
   for(int attempt=0;;attempt++){
    var core=await PriceWebCore();
-   string script="fetch("+json.Serialize(path)+",{credentials:'include',"+(body==null?"":"method:'POST',body:"+json.Serialize(body)+",")+"headers:{accept:'application/json'"+(body==null?"":",'content-type':'application/json'")+"}}).then(r=>r.status===200?r.text():'__HTTP '+r.status)";
    string raw=await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate",json.Serialize(new Dictionary<string,object>{{"expression",script},{"awaitPromise",true},{"returnByValue",true}}));
    var reply=json.Deserialize<Dictionary<string,object>>(raw);object resultObject;var result=reply!=null&&reply.TryGetValue("result",out resultObject)?resultObject as Dictionary<string,object>:null;object valueObject=null;
    if(reply==null||reply.ContainsKey("exceptionDetails")||result==null||!result.TryGetValue("value",out valueObject)||!(valueObject is string))throw new IOException("Сайт Fletcher Wiki не ответил. Проверь интернет и попробуй ещё раз.");
    string value=(string)valueObject;
-   if(value.StartsWith("__HTTP ")){priceWebLoaded=false;if(attempt==0)continue;throw new IOException("Сайт Fletcher Wiki не пустил запрос (код "+value.Substring(7)+"). Открой fletcher-wiki.com в браузере Companion, дождись загрузки и попробуй снова.");}
+   if(strict&&value.StartsWith("__HTTP ")){priceWebLoaded=false;if(attempt==0)continue;throw new IOException("Сайт Fletcher Wiki не пустил запрос (код "+value.Substring(7)+"). Открой fletcher-wiki.com в браузере Companion, дождись загрузки и попробуй снова.");}
    return value;
   }
  }

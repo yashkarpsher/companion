@@ -93,19 +93,20 @@ public partial class Companion {
  }
  void PaintChip(Button b,bool on){Resource(b,Control.BackgroundProperty,on?"AccentFill":"Field");Resource(b,Control.ForegroundProperty,on?"AccentText":"Text");}
  void ShowGenderLabels(){foreach(var b in genderButtons)PaintChip(b,(string)b.Tag==(data.PriceGender??""));}
- void SetPriceGender(PricePanelParts parts,string id){
+ async void SetPriceGender(PricePanelParts parts,string id){
   data.PriceGender=id==""?null:id;Save();ShowGenderLabels();
-  if(parts.Row!=null&&parts.Body.Children.Count>0&&id!=""&&parts.Row.gender!=null&&parts.Row.gender!=id){UsePriceParts(parts);priceMatches=parts.Matches??priceMatches;var twin=GenderTwin(parts.Row);if(twin!=null){priceStatus.Text="";ShowPriceRow(twin);}else priceStatus.Text=(id=="male"?"Мужской":"Женской")+" версии с таким названием в таблице нет.";}
+  if(parts.Row!=null&&parts.Body.Children.Count>0&&id!=""&&parts.Row.gender!=null&&parts.Row.gender!=id){UsePriceParts(parts);priceMatches=parts.Matches??priceMatches;var shown=parts.Row;FletcherPriceRow twin=null;try{twin=await FindTwin(shown);}catch(Exception){}if(parts.Row!=shown||priceBody!=parts.Body)return;if(twin!=null){priceStatus.Text="";ShowPriceRow(twin);}else priceStatus.Text=(id=="male"?"Мужской":"Женской")+" версии с таким названием в таблице нет.";}
   MarketChanged();
  }
  // Та же вещь для другого пола: название одинаковое, цена обычно совсем другая.
  FletcherPriceRow GenderTwin(FletcherPriceRow row){
-  if(row==null||String.IsNullOrEmpty(row.gender))return null;string name=FletcherPrices.Normalize(row.name);
-  return priceMatches.Where(x=>!String.IsNullOrEmpty(x.gender)&&x.gender!=row.gender&&x.clothesType==row.clothesType&&FletcherPrices.Normalize(x.name)==name).OrderByDescending(x=>x.soldCount).FirstOrDefault();
+  if(row==null||String.IsNullOrEmpty(row.gender))return null;
+  FletcherPriceRow known;return TwinIn(priceMatches,row)??(priceTwins.TryGetValue(row.key,out known)?known:null);
  }
- UIElement GenderChoice(FletcherPriceRow row){
-  if(String.IsNullOrEmpty(row.gender))return null;var twin=GenderTwin(row);
-  if(twin==null){var alone=Note(row.gender=="male"?"Есть только мужская версия.":"Есть только женская версия.");alone.FontSize=11;return alone;}
+ static FletcherPriceRow TwinIn(List<FletcherPriceRow> rows,FletcherPriceRow row){string name=FletcherPrices.Normalize(row.name);return rows.Where(x=>!String.IsNullOrEmpty(x.gender)&&x.gender!=row.gender&&x.clothesType==row.clothesType&&FletcherPrices.Normalize(x.name)==name).OrderByDescending(x=>x.soldCount).FirstOrDefault();}
+ UIElement GenderChoice(FletcherPriceRow row,FletcherPriceRow twin){
+
+  if(twin==null){var alone=Note(row.gender=="male"?"Мужская версия. Женской с таким названием в продаже нет.":"Женская версия. Мужской с таким названием в продаже нет.");alone.FontSize=11;return alone;}
   var grid=new UniformGrid{Rows=1,Margin=new Thickness(0,0,-6,10)};
   foreach(var gender in new[]{"male","female"}){
    var item=row.gender==gender?row:twin;var n=MarketNumbers(item,data.PriceServer);if(n.soldCount<=0)n=MarketNumbers(item,null);

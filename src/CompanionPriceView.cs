@@ -56,14 +56,14 @@ public partial class Companion {
  void ShowPriceRow(FletcherPriceRow row){
   if(priceBody==null)return;priceRow=row;priceBody.Children.Clear();foreach(var panel in new[]{pricePageParts,priceWindowParts})if(panel!=null&&panel.Body==priceBody){panel.Row=row;panel.Matches=priceMatches;}
   var left=Stack();var right=Stack();
-  var head=new DockPanel{Margin=new Thickness(0,0,0,10)};var picture=new Border{Width=60,Height=60,CornerRadius=new CornerRadius(8),Margin=new Thickness(0,0,12,0),VerticalAlignment=VerticalAlignment.Top};Resource(picture,Border.BackgroundProperty,"Field");LoadPriceImage(picture,row);head.Children.Add(picture);var star=StarButton(row);star.VerticalAlignment=VerticalAlignment.Top;DockPanel.SetDock(star,Dock.Right);head.Children.Add(star);
-  var names=Stack();names.VerticalAlignment=VerticalAlignment.Center;var name=Bold(row.name,15);names.Children.Add(name);var kind=Text(KindText(row),12,"Muted");kind.Margin=new Thickness(0,2,0,0);names.Children.Add(kind);head.Children.Add(names);left.Children.Add(head);var choice=GenderChoice(row);if(choice!=null)left.Children.Add(choice);var twin=GenderTwin(row);
+  var head=new DockPanel{Margin=new Thickness(0,0,0,10)};var picture=new Border{Width=84,Height=84,CornerRadius=new CornerRadius(8),Margin=new Thickness(0,0,12,0),VerticalAlignment=VerticalAlignment.Top};Resource(picture,Border.BackgroundProperty,"Field");LoadPriceImage(picture,row);head.Children.Add(picture);var star=StarButton(row);star.VerticalAlignment=VerticalAlignment.Top;DockPanel.SetDock(star,Dock.Right);head.Children.Add(star);
+  var names=Stack();names.VerticalAlignment=VerticalAlignment.Center;var name=Bold(row.name,15);names.Children.Add(name);var kind=Text(KindText(row),12,"Muted");kind.Margin=new Thickness(0,2,0,0);names.Children.Add(kind);head.Children.Add(names);left.Children.Add(head);var choice=Stack();left.Children.Add(choice);LoadGenderChoice(row,choice);var colors=Stack();var about=Stack();right.Children.Add(about);
   var chosen=ChosenServer(row);if(chosen!=null&&chosen.soldCount<=0)chosen=null;
   if(!String.IsNullOrEmpty(data.PriceServer)&&chosen==null)left.Children.Add(Text((data.PriceServerName??"На твоём сервере")+": за 30 дней не продавался. Показаны все серверы.",12,"Accent"));
   double sold=chosen!=null?chosen.soldCount:row.soldCount,average=chosen!=null?chosen.averagePrice:row.averagePrice,min=chosen!=null?chosen.minPrice:row.minPrice,max=chosen!=null?chosen.maxPrice:row.maxPrice,listed=chosen!=null?chosen.totalCount:row.totalCount;
   var big=Digits(sold>0?Cash(average):"Нет продаж",26);big.HorizontalAlignment=HorizontalAlignment.Left;left.Children.Add(big);var label=Text("средняя цена · "+(chosen!=null?chosen.serverName:"все серверы"),12,"Muted");label.Margin=new Thickness(0,0,0,10);left.Children.Add(label);
   var facts=new Grid{Margin=new Thickness(0,0,0,12)};Fact(facts,"Продано",Count(sold));var week=Fact(facts,"За неделю","…");var month=Fact(facts,"За месяц","…");if(chosen!=null)Fact(facts,"Все серверы",Cash(row.averagePrice)).ToolTip="Продано "+Count(row.soldCount);left.Children.Add(facts);
-  var holder=Stack();left.Children.Add(holder);
+  left.Children.Add(colors);var holder=Stack();left.Children.Add(holder);
   string small="Цены сделок: от "+Cash(min)+" до "+Cash(max)+(listed>0?". Всего предметов: "+Count(listed):"")+".";if(sold>0&&sold<5)small+=" Продаж мало, цена может быть случайной.";else if(sold>0&&max>average*4)small+=" Крайние цены часто случайны, смотри на среднюю.";if(sold>0){var edge=Note(small);edge.FontSize=11;left.Children.Add(edge);}
 
   var weekCells=new Dictionary<string,TextBlock>();var list=row.servers.Where(x=>x.soldCount>0).OrderByDescending(x=>x.soldCount).ToList();
@@ -71,20 +71,13 @@ public partial class Companion {
    var heading=Heading("По серверам");right.Children.Add(heading);var changes=new List<TextBlock>();
    foreach(var server in list){
     bool mine=server.serverId==data.PriceServer;var line=new Grid();foreach(var width in new[]{new GridLength(1,GridUnitType.Star),new GridLength(54),new GridLength(86),GridLength.Auto})line.ColumnDefinitions.Add(new ColumnDefinition{Width=width});
-    var cells=new[]{OneLine(server.serverName,12,mine?"Accent":"Text"),Digits(server.soldCount.ToString("N0",CultureInfo.GetCultureInfo("ru-RU")),12,"Muted"),Digits(Cash(server.averagePrice),12,mine?"Accent":"Text"),Digits("",11,"Muted")};cells[1].FontWeight=cells[3].FontWeight=FontWeights.Normal;cells[1].ToolTip="Продано за 30 дней";cells[3].Width=62;cells[3].Visibility=Visibility.Collapsed;
+    var cells=new[]{OneLine(server.serverName,12,mine?"Accent":"Text"),Digits(server.soldCount>=100000?PriceChart.Short(server.soldCount):server.soldCount.ToString("N0",CultureInfo.GetCultureInfo("ru-RU")),12,"Muted"),Digits(Cash(server.averagePrice),12,mine?"Accent":"Text"),Digits("",11,"Muted")};cells[1].FontWeight=cells[3].FontWeight=FontWeights.Normal;cells[1].ToolTip="Продано за 30 дней: "+Count(server.soldCount);cells[3].Width=62;cells[3].Visibility=Visibility.Collapsed;
     for(int c=0;c<4;c++){if(c>0)cells[c].TextAlignment=TextAlignment.Right;Grid.SetColumn(cells[c],c);line.Children.Add(cells[c]);}cells[3].Tag=line;line.Background=Brushes.Transparent;changes.Add(cells[3]);if(server.serverId!=null)weekCells[server.serverId]=cells[3];right.Children.Add(ListRow(line,27));
    }
    right.SizeChanged+=(s,e)=>{foreach(var cell in changes)cell.Visibility=right.ActualWidth>=340?Visibility.Visible:Visibility.Collapsed;};
   }
   LoadPriceHistory(row,holder,weekCells,week,month);
-  var others=priceMatches.Where(x=>x!=row&&x!=twin).ToList();
-  if(others.Count>0){
-   var heading=Heading("Похожие");heading.Margin=new Thickness(0,list.Count>0?14:0,0,6);right.Children.Add(heading);
-   foreach(var other in others){
-    var item=other;var line=new DockPanel{Margin=new Thickness(0,4,0,4)};var local=ChosenServer(item);if(local!=null&&local.soldCount<=0)local=null;var price=Digits(local!=null?Cash(local.averagePrice):item.soldCount>0?Cash(item.averagePrice):"—",12,"Muted");price.Margin=new Thickness(8,0,0,0);if(local==null&&item.soldCount>0&&!String.IsNullOrEmpty(data.PriceServer))price.ToolTip="По всем серверам";DockPanel.SetDock(price,Dock.Right);line.Children.Add(price);
-    var title=Text(item.name+(item.gender=="female"?" · жен.":item.gender=="male"?" · муж.":""),12);title.FontWeight=FontWeights.Normal;title.Margin=new Thickness(0);line.Children.Add(title);var link=ListRow(LinkBtn(line,()=>ShowPriceRow(item),item.name),29);link.ToolTip=item.name;right.Children.Add(link);
-   }
-  }
+  var similar=Stack();right.Children.Add(similar);LoadPriceDetails(row,colors,about,similar,GenderTwin(row));
   priceBody.Children.Add(TwoColumns(left,right,520,new GridLength(1.25,GridUnitType.Star),new GridLength(1,GridUnitType.Star),24));
  }
 
