@@ -109,9 +109,9 @@ public partial class Companion {
   if(twin==null){var alone=Note(row.gender=="male"?"Мужская версия. Женской с таким названием в продаже нет.":"Женская версия. Мужской с таким названием в продаже нет.");alone.FontSize=11;return alone;}
   var grid=new UniformGrid{Rows=1,Margin=new Thickness(0,0,-6,10)};
   foreach(var gender in new[]{"male","female"}){
-   var item=row.gender==gender?row:twin;var n=MarketNumbers(item,data.PriceServer);if(n.soldCount<=0)n=MarketNumbers(item,null);
+   var item=row.gender==gender?row:twin;var n=MarketNumbers(item,data.PriceServer);
    var b=Btn("",()=>{if(item!=priceRow){priceStatus.Text="";ShowPriceRow(item);}});string label=gender=="male"?"Мужская":"Женская",price=n.soldCount>0?Cash(n.averagePrice):"нет продаж";
-   var cell=Stack();cell.Children.Add(new TextBlock{Text=label,FontSize=11,HorizontalAlignment=HorizontalAlignment.Center});cell.Children.Add(new TextBlock{Text=price,FontWeight=FontWeights.SemiBold,HorizontalAlignment=HorizontalAlignment.Center});b.Content=cell;b.Margin=new Thickness(0,0,6,0);b.Padding=new Thickness(8,5,8,6);PaintChip(b,item==row);AutomationProperties.SetName(b,label+" версия: "+price);grid.Children.Add(b);
+   var cell=Stack();cell.Children.Add(new TextBlock{Text=label,FontSize=11,HorizontalAlignment=HorizontalAlignment.Center});cell.Children.Add(new TextBlock{Text=price,FontWeight=FontWeights.SemiBold,HorizontalAlignment=HorizontalAlignment.Center});b.Content=cell;b.Margin=new Thickness(0,0,6,0);b.Padding=new Thickness(8,5,8,6);PaintChip(b,item==row);b.ToolTip=(PickedServer?ServerTitle:"Все серверы вместе")+": "+price+Elsewhere(item);AutomationProperties.SetName(b,label+" версия: "+price);grid.Children.Add(b);
   }
   return grid;
  }
@@ -234,7 +234,7 @@ public partial class Companion {
   bool favorites=marketTab=="favorites";
   if(marketRows.Count==0){marketStatus.Text="";marketList.Children.Add(Note(!favorites?"Ничего не найдено. Попробуй часть названия или сними фильтры.":data.PriceFavorites==null||data.PriceFavorites.Count==0?"В избранном пока пусто. Отметь предмет звёздочкой в таблице.":"В избранном есть предметы, но их скрывают поиск или фильтры."));return;}
   string count=favorites&&marketRows.Count<data.PriceFavorites.Count?"Показано: "+marketRows.Count+" из "+data.PriceFavorites.Count:data.PriceGender==null||favorites||marketNote!=null?"Найдено: "+marketTotal.ToString("N0",CultureInfo.GetCultureInfo("ru-RU")):"Показано: "+marketRows.Count;
-  marketStatus.Text=(marketNote==null?"":marketNote+" ")+count+" · за 30 дней"+(favorites?"":MarketUpdated());
+  marketStatus.Text=(marketNote==null?"":marketNote+" ")+count+" · цены: "+(PickedServer?ServerTitle:"все серверы вместе")+" · за 30 дней"+(favorites?"":MarketUpdated());
   if(from==0)marketList.Children.Add(MarketHeader());foreach(var row in favorites?FavoriteOrder():marketRows.Skip(from))marketList.Children.Add(MarketRow(row));
   if(marketMore&&!favorites){var more=Btn("Загрузить ещё",()=>{});more.Click+=(s,e)=>{more.IsEnabled=false;more.Content="Загружаем…";LoadMarket(true);};more.HorizontalAlignment=HorizontalAlignment.Center;more.Margin=new Thickness(0,10,0,0);marketList.Children.Add(more);}
   Dispatcher.BeginInvoke(DispatcherPriority.Background,(Action)LoadVisiblePictures);
@@ -245,7 +245,7 @@ public partial class Companion {
   var names=Stack();names.Margin=new Thickness(0,4,6,4);var name=Text(row.name,12);name.FontWeight=FontWeights.Normal;name.Margin=new Thickness(0);names.Children.Add(name);names.Children.Add(OneLine(KindText(row),11,"Muted"));MarketCell(grid,1,names);
   bool sold=n.soldCount>0;Action<int,string,string,string> number=(column,text,hint,color)=>{var cell=Digits(text,12,color);if(column!=4)cell.FontWeight=FontWeights.Normal;cell.TextAlignment=TextAlignment.Right;cell.ToolTip=hint;MarketCell(grid,column,cell);};
   number(2,PriceChart.Short(n.soldCount),"Продано за 30 дней: "+Count(n.soldCount),"Muted");number(3,n.totalCount>0?PriceChart.Short(n.totalCount):"—",n.totalCount>0?"Всего у игроков: "+Count(n.totalCount):"Для этой категории сайт не показывает","Muted");
-  number(4,sold?Cash(n.averagePrice):"—","Средняя цена","Text");number(5,sold?PriceChart.Short(n.minPrice):"—","Самая низкая: "+Cash(n.minPrice),"Muted");number(6,sold?PriceChart.Short(n.maxPrice):"—","Самая высокая: "+Cash(n.maxPrice),"Muted");
+  number(4,sold?Cash(n.averagePrice):"—",(PickedServer?"Средняя цена на "+ServerTitle:"Средняя по всем серверам")+(sold?"":": продаж не было"),"Text");number(5,sold?PriceChart.Short(n.minPrice):"—","Самая низкая: "+Cash(n.minPrice),"Muted");number(6,sold?PriceChart.Short(n.maxPrice):"—","Самая высокая: "+Cash(n.maxPrice),"Muted");
   MarketCell(grid,7,StarButton(row));FitMarketColumns(grid);
   var line=ListRow(grid,44);var open=LinkBtn(line,()=>OpenMarketRow(row),row.name+(row.gender=="male"?" (муж.)":row.gender=="female"?" (жен.)":""));
   if(marketTab=="favorites")open.MouseRightButtonUp+=(s,e)=>{e.Handled=true;var menu=CreateMiniMenu();AddMiniMenu(menu,"Поднять выше",()=>MoveFavorite(row.key,-1));AddMiniMenu(menu,"Опустить ниже",()=>MoveFavorite(row.key,1));AddMiniMenu(menu,"Убрать из избранного",()=>{ToggleFavorite(row.key);LoadMarket(false);});menu.PlacementTarget=open;menu.Placement=PlacementMode.MousePoint;menu.IsOpen=true;};

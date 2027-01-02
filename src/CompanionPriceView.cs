@@ -23,12 +23,12 @@ public partial class Companion {
   parts.Status=Text("",12,"Muted");parts.Status.Margin=new Thickness(0,0,0,8);parts.Status.Style=HideWhenEmpty();parts.Search.Children.Add(parts.Status);parts.Body=Stack();return parts;
  }
  void ShowServerLabel(PricePanelParts parts){SetDrop(parts.Server,String.IsNullOrEmpty(data.PriceServer)?"Все серверы":data.PriceServerName??data.PriceServer,"Мой сервер");}
- void ChoosePriceServer(PricePanelParts parts){
+ void ChoosePriceServer(PricePanelParts parts,Button from=null){
   var row=parts.Body.Children.Count>0?parts.Row:null;var servers=priceServerNames.Select((name,i)=>new FletcherPriceServer{serverId="RU"+(i+1),serverName=name}).ToDictionary(x=>x.serverId);
   if(row!=null)foreach(var server in row.servers)if(!String.IsNullOrEmpty(server.serverId)&&!String.IsNullOrEmpty(server.serverName))servers[server.serverId]=server;
   var menu=CreateMiniMenu();menu.MaxHeight=420;AddMiniMenu(menu,"Все серверы",()=>SetPriceServer(parts,null,null));
   foreach(var server in servers.Values.OrderBy(x=>ServerOrder(x.serverId))){var item=server;AddMiniMenu(menu,(item.serverId==data.PriceServer?"✓ ":"")+item.serverName+(item.soldCount>0?"  ·  "+Count(item.soldCount):""),()=>SetPriceServer(parts,item.serverId,item.serverName));}
-  menu.PlacementTarget=parts.Server;menu.Placement=PlacementMode.Bottom;menu.IsOpen=true;
+  menu.PlacementTarget=from??parts.Server;menu.Placement=PlacementMode.Bottom;menu.IsOpen=true;
  }
  void SetPriceServer(PricePanelParts parts,string id,string name){
   data.PriceServer=id;data.PriceServerName=name;Save();foreach(var panel in new[]{pricePageParts,priceWindowParts,parts})if(panel!=null)ShowServerLabel(panel);
@@ -58,17 +58,21 @@ public partial class Companion {
   var left=Stack();var right=Stack();
   var head=new DockPanel{Margin=new Thickness(0,0,0,10)};var picture=new Border{Width=84,Height=84,CornerRadius=new CornerRadius(8),Margin=new Thickness(0,0,12,0),VerticalAlignment=VerticalAlignment.Top};Resource(picture,Border.BackgroundProperty,"Field");LoadPriceImage(picture,row);head.Children.Add(picture);var star=StarButton(row);star.VerticalAlignment=VerticalAlignment.Top;DockPanel.SetDock(star,Dock.Right);head.Children.Add(star);
   var names=Stack();names.VerticalAlignment=VerticalAlignment.Center;var name=Bold(row.name,15);names.Children.Add(name);var kind=Text(KindText(row),12,"Muted");kind.Margin=new Thickness(0,2,0,0);names.Children.Add(kind);head.Children.Add(names);left.Children.Add(head);var choice=Stack();left.Children.Add(choice);LoadGenderChoice(row,choice);var colors=Stack();var about=Stack();right.Children.Add(about);
-  var chosen=ChosenServer(row);if(chosen!=null&&chosen.soldCount<=0)chosen=null;
-  if(!String.IsNullOrEmpty(data.PriceServer)&&chosen==null)left.Children.Add(Text((data.PriceServerName??"На твоём сервере")+": за 30 дней не продавался. Показаны все серверы.",12,"Accent"));
-  double sold=chosen!=null?chosen.soldCount:row.soldCount,average=chosen!=null?chosen.averagePrice:row.averagePrice,min=chosen!=null?chosen.minPrice:row.minPrice,max=chosen!=null?chosen.maxPrice:row.maxPrice,listed=chosen!=null?chosen.totalCount:row.totalCount;
-  var big=Digits(sold>0?Cash(average):"Нет продаж",26);big.HorizontalAlignment=HorizontalAlignment.Left;left.Children.Add(big);var label=Text("средняя цена · "+(chosen!=null?chosen.serverName:"все серверы"),12,"Muted");label.Margin=new Thickness(0,0,0,10);left.Children.Add(label);
-  var facts=new Grid{Margin=new Thickness(0,0,0,12)};Fact(facts,"Продано",Count(sold));var week=Fact(facts,"За неделю","…");var month=Fact(facts,"За месяц","…");if(chosen!=null)Fact(facts,"Все серверы",Cash(row.averagePrice)).ToolTip="Продано "+Count(row.soldCount);left.Children.Add(facts);
+  // Выбран сервер - цена только его. Чужую цену на её место не ставим: по ней покупают и теряют деньги.
+  bool own=PickedServer;string place=ServerTitle;var n=MarketNumbers(row,data.PriceServer);double sold=n.soldCount,average=n.averagePrice,min=n.minPrice,max=n.maxPrice,listed=n.totalCount;
+  var panelParts=new[]{pricePageParts,priceWindowParts}.FirstOrDefault(p=>p!=null&&p.Body==priceBody);Button where=null;where=DropButton(()=>{if(panelParts!=null)ChoosePriceServer(panelParts,where);});SetDrop(where,own?place:"Все серверы вместе","Цена на сервере");where.ToolTip="Чья это цена. Нажми, чтобы сменить сервер";where.HorizontalAlignment=HorizontalAlignment.Left;where.Margin=new Thickness(0,0,0,4);left.Children.Add(where);
+  var big=Digits(sold>0?Cash(average):"Нет продаж",26);big.HorizontalAlignment=HorizontalAlignment.Left;left.Children.Add(big);
+  var label=Text(sold>0?(own?"средняя цена на "+place+" за 30 дней":"средняя цена по всем серверам за 30 дней"):own?"На "+place+" за 30 дней не продавали, цена там неизвестна.":"За 30 дней не продавали ни на одном сервере.",12,sold>0?"Muted":"Accent");label.Margin=new Thickness(0,0,0,sold>0?10:4);left.Children.Add(label);
+  string warning=sold>0&&!own?"На твоём сервере цена может быть совсем другой. Выбери свой сервер кнопкой над ценой.":sold>0&&sold<5?"Продано всего "+Count(sold)+": эта средняя может сильно отличаться от обычной цены.":null;if(warning!=null){var alert=Text(warning,12,"Accent");alert.Margin=new Thickness(0,0,0,10);left.Children.Add(alert);}
+  if(own&&sold<=0&&row.soldCount>0){var others=Note("По всем серверам средняя "+Cash(row.averagePrice)+", продано "+Count(row.soldCount)+". Это не цена на "+place+".");others.Margin=new Thickness(0,0,0,10);left.Children.Add(others);}
+  var facts=new Grid{Margin=new Thickness(0,0,0,12)};Fact(facts,"Продано",Count(sold));var week=Fact(facts,"За неделю","…");var month=Fact(facts,"За месяц","…");if(own&&sold>0)Fact(facts,"Все серверы",Cash(row.averagePrice)).ToolTip="Средняя по всем серверам вместе, продано "+Count(row.soldCount);left.Children.Add(facts);
   left.Children.Add(colors);var holder=Stack();left.Children.Add(holder);
-  string small="Цены сделок: от "+Cash(min)+" до "+Cash(max)+(listed>0?". Всего предметов: "+Count(listed):"")+".";if(sold>0&&sold<5)small+=" Продаж мало, цена может быть случайной.";else if(sold>0&&max>average*4)small+=" Крайние цены часто случайны, смотри на среднюю.";if(sold>0){var edge=Note(small);edge.FontSize=11;left.Children.Add(edge);}
+  string small="Цены сделок: от "+Cash(min)+" до "+Cash(max)+(listed>0?". Всего предметов: "+Count(listed):"")+".";if(sold>=5&&max>average*4)small+=" Крайние цены часто случайны, смотри на среднюю.";if(sold>0){var edge=Note(small);edge.FontSize=11;left.Children.Add(edge);}
 
   var weekCells=new Dictionary<string,TextBlock>();var list=row.servers.Where(x=>x.soldCount>0).OrderByDescending(x=>x.soldCount).ToList();
   if(list.Count>0){
    var heading=Heading("По серверам");right.Children.Add(heading);var changes=new List<TextBlock>();
+   if(own&&sold<=0){var empty=new DockPanel();var none=OneLine("нет продаж",12,"Accent");DockPanel.SetDock(none,Dock.Right);empty.Children.Add(none);empty.Children.Add(OneLine(place,12,"Accent"));right.Children.Add(ListRow(empty,27));}
    foreach(var server in list){
     bool mine=server.serverId==data.PriceServer;var line=new Grid();foreach(var width in new[]{new GridLength(1,GridUnitType.Star),new GridLength(54),new GridLength(86),GridLength.Auto})line.ColumnDefinitions.Add(new ColumnDefinition{Width=width});
     var cells=new[]{OneLine(server.serverName,12,mine?"Accent":"Text"),Digits(server.soldCount>=100000?PriceChart.Short(server.soldCount):server.soldCount.ToString("N0",CultureInfo.GetCultureInfo("ru-RU")),12,"Muted"),Digits(Cash(server.averagePrice),12,mine?"Accent":"Text"),Digits("",11,"Muted")};cells[1].FontWeight=cells[3].FontWeight=FontWeights.Normal;cells[1].ToolTip="Продано за 30 дней: "+Count(server.soldCount);cells[3].Width=62;cells[3].Visibility=Visibility.Collapsed;
@@ -89,9 +93,11 @@ public partial class Companion {
   holder.Children.Clear();if(history==null){none();return;}
   foreach(var server in history.servers){TextBlock cell;if(server.serverId==null||!weekCells.TryGetValue(server.serverId,out cell))continue;var before=FletcherTrends.Before(server.history,7);if(before==null)continue;string change=FletcherTrends.Change(server.history[server.history.Count-1].avg,before.avg);cell.Text=change.Replace("ровно","=");((FrameworkElement)cell.Tag).ToolTip="За неделю: "+change;}
   // Тот же сервер, что и у большой цифры сверху.
-  var chosen=ChosenServer(row);var mine=chosen==null||chosen.soldCount<=0?null:history.servers.FirstOrDefault(s=>s.serverId==chosen.serverId);
+  var mine=PickedServer?history.servers.FirstOrDefault(s=>s.serverId==data.PriceServer&&s.history.Any(FletcherTrends.Traded)):null;bool foreign=PickedServer&&mine==null;
   var points=mine!=null?mine.history:history.history;var traded=points.Where(FletcherTrends.Traded).ToList();if(traded.Count==0){none();return;}
   var last=points[points.Count-1];var week=FletcherTrends.Before(points,7);var first=traded[0];double days=(last.Day()-first.Day()).TotalDays;bool sells=FletcherTrends.Traded(last);
+  var caption0=OneLine(foreign?"График по всем серверам, не по "+ServerTitle:mine!=null?"График: "+ServerTitle:"График по всем серверам",11,foreign?"Accent":"Muted");caption0.Margin=new Thickness(0,0,0,4);holder.Children.Add(caption0);
+  if(foreign){none();holder.Children.Add(new PriceChart(points,Cash){Margin=new Thickness(0,0,0,8)});return;}
   Change(weekFact,sells&&week!=null?FletcherTrends.Change(last.avg,week.avg):"—");Change(monthFact,sells&&days>=1?FletcherTrends.Change(last.avg,first.avg):"—");
   if(days<25&&days>=1)monthFact.ToolTip="История есть только за "+Math.Round(days)+" дн.";if(sells&&week!=null)weekFact.ToolTip="Продажи за неделю: "+FletcherTrends.Change(last.sold,week.sold);
   holder.Children.Add(new PriceChart(points,Cash){Margin=new Thickness(0,0,0,8)});

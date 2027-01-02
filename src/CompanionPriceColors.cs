@@ -83,16 +83,15 @@ public partial class Companion {
  }
  // Все расцветки сразу с ценой: нажал на цвет - карточка показывает его цену, график и продажи.
  void ShowColors(StackPanel holder,FletcherItem item,FletcherPriceRow row){
-  var heading=Heading("Расцветки · "+item.Colors.Count);heading.Margin=new Thickness(0,2,0,6);holder.Children.Add(heading);bool borrowed=false;var tiles=new WrapPanel{Margin=new Thickness(0,0,-5,8)};holder.Children.Add(tiles);
+  var heading=Heading("Расцветки · "+item.Colors.Count+" · "+(PickedServer?ServerTitle:"все серверы"));heading.Margin=new Thickness(0,2,0,6);holder.Children.Add(heading);var tiles=new WrapPanel{Margin=new Thickness(0,0,-5,8)};holder.Children.Add(tiles);
   foreach(var color in item.Colors){
-   var choice=color;bool on=color.key==row.key;var n=MarketNumbers(color,data.PriceServer);bool everywhere=n.soldCount<=0&&!String.IsNullOrEmpty(data.PriceServer);if(everywhere)n=MarketNumbers(color,null);bool sold=n.soldCount>0;if(everywhere&&sold)borrowed=true;
+   var choice=color;bool on=color.key==row.key;var n=MarketNumbers(color,data.PriceServer);bool sold=n.soldCount>0;
    var picture=new Border{Height=36,Width=54,CornerRadius=new CornerRadius(5)};FillPicture(picture,color,96,2);
-   var cell=Stack();cell.Children.Add(picture);cell.Children.Add(new TextBlock{Text=sold?PriceChart.Short(n.averagePrice):"—",FontSize=12,FontWeight=everywhere?FontWeights.Normal:FontWeights.SemiBold,Opacity=everywhere?.7:1,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,2,0,0)});
+   var cell=Stack();cell.Children.Add(picture);cell.Children.Add(new TextBlock{Text=sold?PriceChart.Short(n.averagePrice):"—",FontSize=12,FontWeight=FontWeights.SemiBold,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,2,0,0)});
    cell.Children.Add(new TextBlock{Text=sold?PriceChart.Short(n.soldCount)+" шт":"не продан",FontSize=10,Opacity=.75,HorizontalAlignment=HorizontalAlignment.Center});
    var b=Btn("",()=>{if(choice.key==priceRow.key)return;priceStatus.Text="";ShowPriceRow(choice);});b.Content=cell;b.Width=64;b.Padding=new Thickness(3,3,3,4);b.Margin=new Thickness(0,0,5,5);if(!sold&&!on)b.Opacity=.6;PaintChip(b,on);
-   string price=sold?Cash(n.averagePrice)+", продано "+Count(n.soldCount)+(everywhere?" (все серверы)":""):"за 30 дней не продавался";b.ToolTip=color.name+"\n"+price;AutomationProperties.SetName(b,"Расцветка: "+color.name+", "+price);tiles.Children.Add(b);
+   string price=sold?Cash(n.averagePrice)+", продано "+Count(n.soldCount):"за 30 дней не продавался";b.ToolTip=color.name+"\n"+(PickedServer?ServerTitle+": ":"Все серверы вместе: ")+price+(sold?"":Elsewhere(color));AutomationProperties.SetName(b,"Расцветка: "+color.name+", "+price);tiles.Children.Add(b);
   }
-  if(borrowed){var hint=Note("Бледная цена - по всем серверам: на "+(data.PriceServerName??"твоём сервере")+" этот цвет не продавался.");hint.FontSize=11;holder.Children.Add(hint);}
  }
  void ShowAbout(StackPanel holder,FletcherItem item,FletcherPriceRow row){
   bool clothes=row.category=="clothes";var lines=new List<KeyValuePair<string,string>>();Action<string,string> add=(name,value)=>{if(!String.IsNullOrEmpty(value))lines.Add(new KeyValuePair<string,string>(name,value));};
@@ -107,9 +106,9 @@ public partial class Companion {
   holder.Margin=new Thickness(0,0,0,14);
  }
  void ShowSimilar(StackPanel holder,List<FletcherPriceRow> rows){
-  holder.Children.Clear();if(rows.Count==0)return;var heading=Heading("Похожие");heading.Margin=new Thickness(0,14,0,6);holder.Children.Add(heading);
+  holder.Children.Clear();if(rows.Count==0)return;var heading=Heading("Похожие · "+(PickedServer?ServerTitle:"все серверы"));heading.Margin=new Thickness(0,14,0,6);holder.Children.Add(heading);
   foreach(var other in rows){
-   var item=other;var line=new DockPanel{Margin=new Thickness(0,4,0,4)};var local=ChosenServer(item);if(local!=null&&local.soldCount<=0)local=null;var price=Digits(local!=null?Cash(local.averagePrice):item.soldCount>0?Cash(item.averagePrice):"—",12,"Muted");price.Margin=new Thickness(8,0,0,0);if(local==null&&item.soldCount>0&&!String.IsNullOrEmpty(data.PriceServer))price.ToolTip="По всем серверам";DockPanel.SetDock(price,Dock.Right);line.Children.Add(price);
+   var item=other;var line=new DockPanel{Margin=new Thickness(0,4,0,4)};var n=MarketNumbers(item,data.PriceServer);bool sold=n.soldCount>0;var price=Digits(sold?Cash(n.averagePrice):"нет продаж",12,"Muted");price.Margin=new Thickness(8,0,0,0);price.ToolTip=(PickedServer?ServerTitle:"Все серверы вместе")+": "+price.Text+(sold?"":Elsewhere(item));DockPanel.SetDock(price,Dock.Right);line.Children.Add(price);
    var title=Text(item.name+(item.gender=="female"?" · жен.":item.gender=="male"?" · муж.":""),12);title.FontWeight=FontWeights.Normal;title.Margin=new Thickness(0);line.Children.Add(title);var link=ListRow(LinkBtn(line,()=>{priceStatus.Text="";ShowPriceRow(item);},item.name),29);link.ToolTip=item.name;holder.Children.Add(link);
   }
  }

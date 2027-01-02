@@ -245,7 +245,10 @@ public partial class Companion {
 
  static string KindText(FletcherPriceRow row){string kind=row.category=="clothes"?"Одежда":row.category=="items"?"Предмет":row.category=="transport"?"Транспорт":row.category=="houses"?"Дом":row.category=="apartments"?"Квартира":String.IsNullOrEmpty(row.category)?"Предмет":row.category;if(row.gender=="male")kind+=" · мужская";else if(row.gender=="female")kind+=" · женская";string type=FletcherMarketQuery.TypeName(row.clothesType);return type==null?kind:kind+" · "+type.ToLowerInvariant();}
  string Count(double n){return n.ToString("N0",CultureInfo.GetCultureInfo("ru-RU"))+" шт";}
- FletcherPriceServer ChosenServer(FletcherPriceRow row){return String.IsNullOrEmpty(data.PriceServer)?null:row.servers.FirstOrDefault(s=>s.serverId==data.PriceServer);}
+ bool PickedServer {get{return !String.IsNullOrEmpty(data.PriceServer);}}
+ string ServerTitle {get{return data.PriceServerName??data.PriceServer;}}
+ // Подсказка для вещей без продаж на своём сервере: чужая цена только с подписью.
+ string Elsewhere(FletcherPriceRow row){return PickedServer&&row.soldCount>0?"\nПо всем серверам: "+Cash(row.averagePrice)+", продано "+Count(row.soldCount):"";}
 
  // ---- Страница Fletcher Wiki в скрытом окне встроенного браузера ----
  // Тот же профиль, что у браузера Companion: если сайт однажды попросит проверку,
