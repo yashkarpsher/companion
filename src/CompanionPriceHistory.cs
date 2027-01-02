@@ -20,8 +20,8 @@ public class FletcherHistoryPoint {
  DateTime? day;
  public DateTime Day(){if(day==null){DateTime value;day=DateTime.TryParse(date,CultureInfo.InvariantCulture,DateTimeStyles.AdjustToUniversal|DateTimeStyles.AssumeUniversal,out value)?value.ToLocalTime():DateTime.MinValue;}return day.Value;}
 }
-public class FletcherHistoryServer {public string serverId{get;set;}public string serverName{get;set;}public List<FletcherHistoryPoint> history{get;set;}}
-public class FletcherHistory {public string status{get;set;}public string updatedAt{get;set;}public List<FletcherHistoryPoint> history{get;set;}public List<FletcherHistoryServer> servers{get;set;}}
+public class FletcherHistoryServer : FletcherPriceServer {public List<FletcherHistoryPoint> history{get;set;}}
+public class FletcherHistory {public string status{get;set;}public FletcherPriceServer summary{get;set;}public string updatedAt{get;set;}public List<FletcherHistoryPoint> history{get;set;}public List<FletcherHistoryServer> servers{get;set;}}
 
 public static class FletcherTrends {
  static readonly Dictionary<string,KeyValuePair<DateTime,FletcherHistory>> cache=new Dictionary<string,KeyValuePair<DateTime,FletcherHistory>>();
@@ -99,15 +99,8 @@ public sealed class PriceChart : FrameworkElement {
 }
 
 public partial class Companion {
- // Простой вывод: где сегодняшняя цена между самой низкой и самой высокой за месяц.
- string PriceAdvice(List<FletcherHistoryPoint> traded,FletcherHistoryPoint last){
-  double low=traded.Min(p=>p.avg),high=traded.Max(p=>p.avg);
-  if(last.sold<10)return "Продаж мало, поэтому график может прыгать из-за одной сделки.";
-  if(traded.Count<7)return "Предмет появился в продаже недавно, истории пока мало.";
-  if(high-low<last.avg*.1)return "Цена держится ровно: за месяц почти не менялась.";
-  string range=" За месяц средняя была от "+Cash(low)+" до "+Cash(high)+".";double place=(last.avg-low)/(high-low);
-  return (place<=.25?"Сейчас дешевле обычного - лучше покупать, чем продавать.":place>=.75?"Сейчас дороже обычного - лучше продавать, чем покупать.":"Сейчас цена обычная для этого месяца.")+range;
- }
+ // Советов «покупай» и «продавай» нет намеренно: по ним теряли деньги. Только предупреждение о малых продажах.
+ string PriceCaution(FletcherHistoryPoint last){return last.sold<10?"Продаж мало, поэтому график может прыгать из-за одной сделки.":null;}
  Grid PriceDays(List<FletcherHistoryPoint> points){
   var grid=new Grid{Margin=new Thickness(0,10,0,0)};grid.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});grid.ColumnDefinitions.Add(new ColumnDefinition());grid.ColumnDefinitions.Add(new ColumnDefinition());
   Action<string,string,string,string,int> add=(a,b,c,color,size)=>{grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});int column=0;foreach(var value in new[]{a,b,c}){var cell=Text(value,size,color);cell.Margin=new Thickness(0,0,0,4);if(column>0)cell.TextAlignment=TextAlignment.Right;Grid.SetRow(cell,grid.RowDefinitions.Count-1);Grid.SetColumn(cell,column++);grid.Children.Add(cell);}};

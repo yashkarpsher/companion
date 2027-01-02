@@ -37,7 +37,7 @@ public static class FletcherItems {
    +"return JSON.stringify({slot:text(o.slot),gender:text(o.gender),number:String(o.drawable!==undefined?o.drawable:o.id),description:text(o.description),weight:num(o.weight),tradable:typeof o.tradable==='boolean'?o.tradable:typeof o.canTrade==='boolean'?o.canTrade:null,price:o.price&&typeof o.price==='object'?{amount:num(o.price.amount),type:text(o.price.type)}:null,"
    +"sources:list(o.sources).filter(x=>x&&x.active!==false).map(x=>text(x.label)).filter(x=>x),textures:list(o.textures).filter(x=>x).map(tex),similar:list(cut('similar')).filter(x=>x&&text(x.key)&&list(x.textures).length).map(x=>({key:x.key,name:text(x.name),texture:tex(x.textures[0])}))});})";
  }
- public static async Task<FletcherItem> Load(FletcherPriceRow row,Func<string,Task<string>> run,Func<string,string,Task<string>> post){
+ public static async Task<FletcherItem> Load(FletcherPriceRow row,Func<string,Task<string>> run,Func<string,string,Task<string>> post,Func<string,Task<string>> fetch){
   var ready=Cached(row);if(ready!=null)return ready;string id=Id(row);if(id==null)return null;string number=id.Substring(id.IndexOf('/')+1);bool clothes=row.@ref.kind=="clothes";
   string text=await run(Script("/majestic/"+(clothes?"clothes/":"items/")+Uri.EscapeDataString(number)));if(String.IsNullOrEmpty(text)||text.StartsWith("__HTTP"))return null;
   FletcherItem item;try{item=new JavaScriptSerializer{MaxJsonLength=4000000}.Deserialize<FletcherItem>(text);}catch(Exception){throw new InvalidDataException("Сайт изменил страницу предмета.");}
@@ -50,32 +50,25 @@ public static class FletcherItems {
     list.Add(new FletcherPriceRow{key=key,category="clothes",name=texture.name,image=texture.image.StartsWith("https://")?texture.image:Files+texture.image,@ref=new FletcherPriceRef{kind="clothes",id=reference},gender=row.gender,clothesType=row.clothesType,servers=new List<FletcherPriceServer>()});};
    foreach(var texture in item.textures??new List<FletcherTexture>())add(item.Colors,part[4],number,texture);
    foreach(var near in item.similar??new List<FletcherSimilar>())if(near.texture!=null&&near.key!=number){if(!String.IsNullOrEmpty(near.name))near.texture.name=near.name;add(item.Near,near.key.Substring(near.key.LastIndexOf(':')+1),near.key,near.texture);}
-   // Непроданных вещей в таблице цен нет: для них остаётся строка без продаж.
+   // Непроданных цветов в таблице цен нет: для них остаётся строка без продаж.
    var keys=item.Colors.Concat(item.Near).Select(r=>r.key).ToList();if(keys.Count>0)foreach(var found in await FletcherPrices.ByKeys(keys,post))known[found.key]=found;
    foreach(var list in new[]{item.Colors,item.Near})for(int i=0;i<list.Count;i++){FletcherPriceRow found;if(known.TryGetValue(list[i].key,out found))list[i]=found;}
+   // Модели нет в таблице ни в одном цвете - это ещё не «не продавалась»: спрашиваем страницу самой вещи.
+   var ask=item.Near.Where(r=>!known.ContainsKey(r.key)).Take(12).ToList();if(!item.Colors.Any(r=>known.ContainsKey(r.key)))ask.AddRange(item.Colors);await FletcherCatalog.FillAll(ask,fetch);
   }
   if(cache.Count>200)cache.Clear();cache[id]=new KeyValuePair<DateTime,FletcherItem>(DateTime.UtcNow.AddMinutes(10),item);return item;
  }
 }
 
 public partial class Companion {
- // Та же вещь для другого пола; null в словаре - искали, но в таблице цен её нет.
- readonly Dictionary<string,FletcherPriceRow> priceTwins=new Dictionary<string,FletcherPriceRow>();
- async Task<FletcherPriceRow> FindTwin(FletcherPriceRow row){
-  var twin=GenderTwin(row);if(twin!=null||priceTwins.ContainsKey(row.key))return twin;
-  var found=await FletcherPrices.Search(FletcherPrices.WithoutNote(row.name),100,PriceFetch);if(priceTwins.Count>300)priceTwins.Clear();twin=TwinIn(found.rows,row);priceTwins[row.key]=twin;return twin;
- }
- async void LoadGenderChoice(FletcherPriceRow row,StackPanel holder){
-  if(String.IsNullOrEmpty(row.gender))return;FletcherPriceRow twin;try{twin=await FindTwin(row);}catch(Exception){return;}
-  holder.Children.Clear();holder.Children.Add(GenderChoice(row,twin));
- }
+
 
  async void LoadPriceDetails(FletcherPriceRow row,StackPanel colors,StackPanel about,StackPanel similar,FletcherPriceRow twin){
   var others=priceMatches.Where(x=>x!=row&&x!=twin&&x.key!=row.key&&(FletcherItems.Id(x)==null||FletcherItems.Id(x)!=FletcherItems.Id(row)&&FletcherItems.Id(x)!=FletcherItems.Id(twin))).ToList();
   ShowSimilar(similar,others);if(FletcherItems.Id(row)==null)return;var item=FletcherItems.Cached(row);
   if(item==null){
    if(row.category=="clothes")colors.Children.Add(Note("Загружаем расцветки…"));
-   try{item=await FletcherItems.Load(row,s=>PriceEval(s,false),PriceFetch);}catch(Exception){}
+   try{item=await FletcherItems.Load(row,s=>PriceEval(s,false),PriceFetch,PriceFetch);}catch(Exception){}
    colors.Children.Clear();if(item==null){if(row.category=="clothes")colors.Children.Add(Note("Расцветки сейчас не загрузились. Остальные данные верные."));return;}
   }
   if(item.Colors.Count>1)ShowColors(colors,item,row);ShowAbout(about,item,row);
@@ -88,9 +81,9 @@ public partial class Companion {
    var choice=color;bool on=color.key==row.key;var n=MarketNumbers(color,data.PriceServer);bool sold=n.soldCount>0;
    var picture=new Border{Height=36,Width=54,CornerRadius=new CornerRadius(5)};FillPicture(picture,color,96,2);
    var cell=Stack();cell.Children.Add(picture);cell.Children.Add(new TextBlock{Text=sold?PriceChart.Short(n.averagePrice):"—",FontSize=12,FontWeight=FontWeights.SemiBold,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,2,0,0)});
-   cell.Children.Add(new TextBlock{Text=sold?PriceChart.Short(n.soldCount)+" шт":"не продан",FontSize=10,Opacity=.75,HorizontalAlignment=HorizontalAlignment.Center});
+   cell.Children.Add(new TextBlock{Text=sold?PriceChart.Short(n.soldCount)+" шт":color.Failed?"нет данных":"не продан",FontSize=10,Opacity=.75,HorizontalAlignment=HorizontalAlignment.Center});
    var b=Btn("",()=>{if(choice.key==priceRow.key)return;priceStatus.Text="";ShowPriceRow(choice);});b.Content=cell;b.Width=64;b.Padding=new Thickness(3,3,3,4);b.Margin=new Thickness(0,0,5,5);if(!sold&&!on)b.Opacity=.6;PaintChip(b,on);
-   string price=sold?Cash(n.averagePrice)+", продано "+Count(n.soldCount):"за 30 дней не продавался";b.ToolTip=color.name+"\n"+(PickedServer?ServerTitle+": ":"Все серверы вместе: ")+price+(sold?"":Elsewhere(color));AutomationProperties.SetName(b,"Расцветка: "+color.name+", "+price);tiles.Children.Add(b);
+   string price=sold?Cash(n.averagePrice)+", продано "+Count(n.soldCount):color.Failed?"цена не загрузилась":"за 30 дней не продавался";b.ToolTip=color.name+"\n"+(PickedServer?ServerTitle+": ":"Все серверы вместе: ")+price+(sold?"":Elsewhere(color));AutomationProperties.SetName(b,"Расцветка: "+color.name+", "+price);tiles.Children.Add(b);
   }
  }
  void ShowAbout(StackPanel holder,FletcherItem item,FletcherPriceRow row){
@@ -108,7 +101,7 @@ public partial class Companion {
  void ShowSimilar(StackPanel holder,List<FletcherPriceRow> rows){
   holder.Children.Clear();if(rows.Count==0)return;var heading=Heading("Похожие · "+(PickedServer?ServerTitle:"все серверы"));heading.Margin=new Thickness(0,14,0,6);holder.Children.Add(heading);
   foreach(var other in rows){
-   var item=other;var line=new DockPanel{Margin=new Thickness(0,4,0,4)};var n=MarketNumbers(item,data.PriceServer);bool sold=n.soldCount>0;var price=Digits(sold?Cash(n.averagePrice):"нет продаж",12,"Muted");price.Margin=new Thickness(8,0,0,0);price.ToolTip=(PickedServer?ServerTitle:"Все серверы вместе")+": "+price.Text+(sold?"":Elsewhere(item));DockPanel.SetDock(price,Dock.Right);line.Children.Add(price);
+   var item=other;var line=new DockPanel{Margin=new Thickness(0,4,0,4)};var n=MarketNumbers(item,data.PriceServer);bool sold=n.soldCount>0;var price=Digits(sold?Cash(n.averagePrice):NoSale(item),12,"Muted");price.Margin=new Thickness(8,0,0,0);price.ToolTip=(PickedServer?ServerTitle:"Все серверы вместе")+": "+price.Text+(sold?"":Elsewhere(item));DockPanel.SetDock(price,Dock.Right);line.Children.Add(price);
    var title=Text(item.name+(item.gender=="female"?" · жен.":item.gender=="male"?" · муж.":""),12);title.FontWeight=FontWeights.Normal;title.Margin=new Thickness(0);line.Children.Add(title);var link=ListRow(LinkBtn(line,()=>{priceStatus.Text="";ShowPriceRow(item);},item.name),29);link.ToolTip=item.name;holder.Children.Add(link);
   }
  }

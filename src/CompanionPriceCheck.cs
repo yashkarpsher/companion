@@ -25,14 +25,18 @@ using Forms = System.Windows.Forms;
 // (продажи за последние 30 дней, по каждому серверу).
 
 public class FletcherPriceServer {public string serverId{get;set;}public string serverName{get;set;}public double totalCount{get;set;}public double soldCount{get;set;}public double averagePrice{get;set;}public double minPrice{get;set;}public double maxPrice{get;set;}}
-public class FletcherPriceRow {public string key{get;set;}public string category{get;set;}public string name{get;set;}public string image{get;set;}public FletcherPriceRef @ref{get;set;}public string gender{get;set;}public string clothesType{get;set;}public double totalCount{get;set;}public double soldCount{get;set;}public double averagePrice{get;set;}public double minPrice{get;set;}public double maxPrice{get;set;}public List<FletcherPriceServer> servers{get;set;}}
+public class FletcherPriceRow {public string key{get;set;}public string category{get;set;}public string name{get;set;}public string image{get;set;}public FletcherPriceRef @ref{get;set;}public string gender{get;set;}public string clothesType{get;set;}public double totalCount{get;set;}public double soldCount{get;set;}public double averagePrice{get;set;}public double minPrice{get;set;}public double maxPrice{get;set;}public List<FletcherPriceServer> servers{get;set;}
+ // Origin - откуда вещь; Catalog - найдена в каталоге, а не в таблице; Market - на её странице есть цены; Failed - цену загрузить не удалось.
+ [ScriptIgnore] public string Origin;[ScriptIgnore] public bool Catalog,Market,Failed;}
 public class FletcherPriceResponse {public string status{get;set;}public string updatedAt{get;set;}public int total{get;set;}public bool hasMore{get;set;}public List<FletcherPriceRow> rows{get;set;}}
-public sealed class FletcherLookup {public List<FletcherPriceRow> Matches=new List<FletcherPriceRow>();public string UpdatedAt;public bool Exact;}
+public sealed class FletcherLookup {public List<FletcherPriceRow> Matches=new List<FletcherPriceRow>();public string UpdatedAt;public bool Partial;
+ // Вещи точно с таким названием. Их может быть несколько, с разной ценой.
+ public List<FletcherPriceRow> Same=new List<FletcherPriceRow>();}
 
 public static class FletcherPrices {
  public const string SiteUrl="https://fletcher-wiki.com/majestic/marketplace-prices";
  // Путь запроса, который делает строка поиска на странице цен.
- const string ApiPath="/api/marketplace/prices?categories=all&clothesTypes=all&server=all&source=&sort=soldCount&dir=desc&page=1&project=majestic";
+ const string ApiPath="/api/marketplace/prices?categories=all&clothesTypes=all&server=all&source=&sort=soldCount&dir=desc&project=majestic";
  static readonly Dictionary<string,KeyValuePair<DateTime,FletcherPriceResponse>> cache=new Dictionary<string,KeyValuePair<DateTime,FletcherPriceResponse>>();
  const string Changed="Сайт Fletcher Wiki изменил формат данных. Нужно обновление Companion.";
  static T Read<T>(string text){
@@ -51,7 +55,7 @@ public static class FletcherPrices {
   KeyValuePair<DateTime,FletcherPriceResponse> hit;if(cache.TryGetValue(path,out hit)&&hit.Key>DateTime.UtcNow)return hit.Value;
   var result=ReadRows(await fetchJson(path));if(cache.Count>200)cache.Clear();cache[path]=new KeyValuePair<DateTime,FletcherPriceResponse>(DateTime.UtcNow.AddMinutes(10),result);return result;
  }
- public static Task<FletcherPriceResponse> Search(string query,int limit,Func<string,Task<string>> fetchJson){return Get(ApiPath+"&limit="+limit+"&search="+Uri.EscapeDataString(query),fetchJson);}
+ public static Task<FletcherPriceResponse> Search(string query,int limit,Func<string,Task<string>> fetchJson,int page=1){return Get(ApiPath+"&page="+page+"&limit="+limit+"&search="+Uri.EscapeDataString(query),fetchJson);}
  // Предметы по их ключам - так сайт показывает избранное.
  public static async Task<List<FletcherPriceRow>> ByKeys(List<string> keys,Func<string,string,Task<string>> post){
   return ReadRows(await post("/api/marketplace/prices",new JavaScriptSerializer().Serialize(new Dictionary<string,object>{{"keys",keys.Take(500).ToList()},{"server","all"},{"project","majestic"}}))).rows;
@@ -61,23 +65,35 @@ public static class FletcherPrices {
  // Поиск на сайте ищет сплошной кусок названия вместе со скобками. Если такого куска нет
  // (ошибка в букве, другая буква в скобках), убираем уточнение в скобках, потом ищем куски
  // названия покороче и отдельные слова, а из найденного выбираем самые похожие названия.
- public static async Task<FletcherLookup> Find(string text,string gender,Func<string,Task<string>> fetchJson){
+ public static async Task<FletcherLookup> Find(string text,string gender,Func<string,Task<string>> fetchJson,Func<string,string,Task<string>> post,Func<string,Task<string>> run){
   var lookup=new FletcherLookup();string query=CleanQuery(text);if(query.Length<2)return lookup;string target=Normalize(query);
   var found=new Dictionary<string,FletcherPriceRow>();var asked=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
   Func<double> best=()=>found.Count==0?0:found.Values.Max(r=>Likeness(target,r.name));
   Func<string,Task> ask=async part=>{part=part.Trim();if(part.Length<2||!asked.Add(part))return;var r=await Search(part,100,fetchJson);if(lookup.UpdatedAt==null)lookup.UpdatedAt=r.updatedAt;foreach(var row in r.rows)found[row.key]=row;};
+  var catalog=Models(query,run);
   await ask(query);
+  // Короткое название входит в сотни других: смотрим дальше, иначе точное совпадение останется за краем списка.
+  for(int page=2;page<=5;page++){var more=await Search(query,100,fetchJson,page-1);if(!more.hasMore)break;foreach(var row in (await Search(query,100,fetchJson,page)).rows)found[row.key]=row;}
   // Без скобок спрашиваем всегда: на сайте у мужской и женской версии уточнение бывает набрано разными буквами.
   await ask(WithoutNote(query));
+  List<FletcherCatalogModel> models=null;try{models=await catalog;}catch(Exception){lookup.Partial=true;}
+  var fresh=(models??new List<FletcherCatalogModel>()).SelectMany(FletcherCatalog.Rows).ToList();var origins=new Dictionary<string,string>();foreach(var row in fresh)origins[row.key]=row.Origin;
+  var add=fresh.Where(r=>!found.ContainsKey(r.key)).Select(r=>new KeyValuePair<double,FletcherPriceRow>(Likeness(target,r.name),r)).Where(p=>p.Key>=.34).OrderByDescending(p=>p.Key).Take(14).Select(p=>p.Value).ToList();
+  foreach(var row in await FletcherCatalog.Complete(add,fetchJson,post))found[row.key]=row;
+  foreach(var row in found.Values)if(row.Origin==null&&origins.ContainsKey(row.key))row.Origin=origins[row.key];
   if(best()<.8){
    var words=Regex.Split(Regex.Replace(query,@"[^\p{L}\p{Nd}\s\-\.']"," ").Trim(),@"\s+").Where(w=>w.Length>0).ToArray();
    for(int size=words.Length-1;size>=2&&best()<.8&&asked.Count<9;size--)for(int start=0;start+size<=words.Length&&asked.Count<9;start++)await ask(String.Join(" ",words.Skip(start).Take(size)));
    if(best()<.8){var longest=words.Where(w=>w.Length>=4).Distinct().OrderByDescending(w=>w.Length).Take(3).ToList();foreach(var word in longest)await ask(word);if(found.Count==0)foreach(var word in longest.Where(w=>w.Length>=6))await ask(word.Substring(0,5));}
   }
   lookup.Matches=found.Values.Select(r=>new KeyValuePair<double,FletcherPriceRow>(Likeness(target,r.name),r)).Where(p=>p.Key>=.34).OrderByDescending(p=>p.Key).ThenBy(p=>String.IsNullOrEmpty(gender)||p.Value.gender==gender?0:1).ThenByDescending(p=>p.Value.soldCount).Take(12).Select(p=>p.Value).ToList();
-  lookup.Exact=lookup.Matches.Count>0&&Normalize(lookup.Matches[0].name)==target;
+  lookup.Same=found.Values.Where(r=>Normalize(r.name)==target).OrderByDescending(r=>r.soldCount).ToList();
   return lookup;
  }
+ static async Task<List<FletcherCatalogModel>> Models(string query,Func<string,Task<string>> run){var list=await FletcherCatalog.Ask(query,run);if(list.Count==0&&WithoutNote(query)!=query)list=await FletcherCatalog.Ask(WithoutNote(query),run);if(list.Count>0)return list;
+  // Ошибка в одной букве: ищем по остальным словам, чтобы нужная вещь всё же попала в список.
+  var words=Regex.Matches(query,@"[\p{L}\p{Nd}]+").Cast<Match>().Select(m=>m.Value).Where(w=>w.Length>=3).ToList();var asks=new List<string>();for(int skip=0;skip<words.Count&&words.Count>=2&&asks.Count<5;skip++)asks.Add(String.Join(" ",words.Where((w,i)=>i!=skip)));
+  foreach(var part in asks){foreach(var model in await FletcherCatalog.Ask(part,run))if(list.All(m=>m.key!=model.key))list=list.Concat(new[]{model}).ToList();}return list;}
  static readonly string latin="aceopxykmthb",cyrillic="асеорхукмтнв";
  // Буквы-двойники: в слове, где смешаны два алфавита, оставляем тот, чьих собственных букв больше.
  static string OneAlphabet(string word){
@@ -93,7 +109,7 @@ public static class FletcherPrices {
  // Текст с экрана: строки в одну, без мусора. Скобки оставляем: они часть названия,
  // «(Luminoforo)» или «(На спину)» - это другой предмет с другой ценой.
  public static string CleanQuery(string text){
-  text=Regex.Replace(text??"","[\\[{]","(");text=Regex.Replace(text,"[\\]}]",")");text=Regex.Replace(text,@"[^\p{L}\p{Nd}\s\-\.'()№#&+/,!%:""«»]"," ");
+  text=Regex.Replace(text??"","[\u2010-\u2015\u2212]","-");text=Regex.Replace(text,@"(?<=\p{L})-\s+(?=\p{L})|(?<=\p{L})\s+-(?=\p{L})","-");text=Regex.Replace(text,"[\\[{]","(");text=Regex.Replace(text,"[\\]}]",")");text=Regex.Replace(text,@"[^\p{L}\p{Nd}\s\-\.'()№#&+/,!%:""«»]"," ");
   text=Regex.Replace(text,@"\s+"," ");text=Regex.Replace(text,@"\(\s+","(");text=Regex.Replace(text,@"\s+\)",")");text=Regex.Replace(text,@"(?<=[\p{L}\p{Nd}])\("," (");
   string result=Letters(text).Trim(' ','-','.','\'',',',':');return result.Length>120?result.Substring(0,120):result;
  }
@@ -205,6 +221,8 @@ public partial class Companion {
   ShowPriceWindow(pixelArea,null);priceStatus.Text="Распознаём текст…";int request=++priceRequest;string text;
   try{text=await CompanionOcr.Recognize(part);}catch(Exception error){if(request==priceRequest)ShowPriceProblem("Не удалось распознать текст: "+error.Message);return;}finally{part.Dispose();}
   if(request!=priceRequest||priceBody==null)return;
+  // Строка из одних цифр рядом с названием - это цена из объявления, в поиске она мешает.
+  var lines=text.Split('\n').Where(l=>!Regex.IsMatch(l,@"^\s*[$SЅ]?\s*\d[\d\s.,]*\s*[$]?\s*$")).ToList();if(lines.Count>0)text=String.Join("\n",lines);
   string query=FletcherPrices.CleanQuery(text);priceQuery.Text=query;
   if(query.Length<2){ShowPriceProblem("Текст не распознан. Обведи только название, крупнее, или впиши его в поле выше.");priceQuery.Focus();return;}
   RunPriceSearch(query);
@@ -215,14 +233,13 @@ public partial class Companion {
   if(priceBody==null)return;query=FletcherPrices.CleanQuery(query);if(query.Length<2){priceStatus.Text="Впиши название предмета.";return;}
   int request=++priceRequest;priceStatus.Text="Ищем «"+query+"» на Fletcher Wiki…";priceBody.Children.Clear();
   FletcherLookup lookup;
-  try{lookup=await FletcherPrices.Find(query,data.PriceGender,PriceFetch);}
+  try{lookup=await FletcherPrices.Find(query,data.PriceGender,PriceFetch,PriceFetch,s=>PriceEval(s,false));}
   catch(Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException){if(request==priceRequest)ShowPriceProblem("Нужен Microsoft Edge WebView2 Runtime (его же использует браузер Companion). Установи его с сайта Microsoft.");return;}
   catch(Exception error){if(request==priceRequest)ShowPriceProblem(error.Message);return;}
   if(request!=priceRequest||priceBody==null)return;
   priceMatches=lookup.Matches;if(lookup.UpdatedAt!=null)priceUpdated=lookup.UpdatedAt;
-  if(priceMatches.Count==0){ShowPriceProblem("Ничего похожего на «"+query+"» в таблице цен нет. Поправь название в поле выше и нажми Enter.");return;}
-  var first=priceMatches[0];string wanted=data.PriceGender;priceStatus.Text=!lookup.Exact?"Точного совпадения нет, показан самый похожий.":wanted!=null&&!String.IsNullOrEmpty(first.gender)&&first.gender!=wanted?(wanted=="male"?"Мужской":"Женской")+" версии с таким названием в таблице нет.":"";
-  ShowPriceRow(priceMatches[0]);
+  if(priceMatches.Count==0){ShowPriceProblem("Ничего похожего на «"+query+"» на сайте нет. Поправь название в поле выше и нажми Enter.");return;}
+  priceStatus.Text="";ShowPriceFound(lookup,query);
  }
  void ShowPriceProblem(string message){if(priceBody==null)return;priceStatus.Text=message;priceBody.Children.Clear();}
 
